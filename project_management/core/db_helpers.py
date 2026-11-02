@@ -61,6 +61,9 @@ def ensure_task_archive_schema(conn):
             if not cur.fetchone():
                 cur.execute(f"ALTER TABLE tasks ADD COLUMN {column_name} {definition}")
 
+        from .task_dates import ensure_task_date_schema
+        ensure_task_date_schema(cur)
+
         # Normal application queries use this view. Only the archive page reads
         # the underlying table, which prevents archived tasks leaking elsewhere.
         cur.execute(

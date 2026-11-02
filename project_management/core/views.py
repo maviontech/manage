@@ -281,15 +281,15 @@ def _build_tester_dashboard_context(cur, member_id, scope_member_ids=None, inclu
     scoped_member_ids = [int(mid) for mid in (scope_member_ids or [member_id]) if mid is not None]
     scoped_project_ids = [int(pid) for pid in (scope_project_ids or []) if pid is not None]
 
-    def _date_clause(prefix):
+    def _date_clause(prefix, date_column="created_at"):
         # Optional created_at window so the tester KPIs respond to the range control.
         if date_from is not None and date_to is not None:
-            return f" AND DATE({prefix}created_at) BETWEEN %s AND %s", (date_from, date_to)
+            return f" AND DATE({prefix}{date_column}) BETWEEN %s AND %s", (date_from, date_to)
         return "", ()
 
-    def assignee_sql(alias=""):
+    def assignee_sql(alias="", date_column="created_at"):
         prefix = f"{alias}." if alias else ""
-        dc_sql, dc_params = _date_clause(prefix)
+        dc_sql, dc_params = _date_clause(prefix, date_column)
         if include_all_testing_work:
             return "1=1" + dc_sql, tuple(dc_params)
         if scope_created_by_member_id is not None:
@@ -554,6 +554,30 @@ def _build_tester_dashboard_context(cur, member_id, scope_member_ids=None, inclu
               AND {status_expr} IN ('reopen', 'reopened', 're-opened')
         """, assignee_params)
         reopened_task_count = scalar_from_row(cur.fetchone(), 'c')
+
+        overdue_where, overdue_params = assignee_sql(date_column='due_date')
+        cur.execute(f"""
+            SELECT COUNT(*) AS c FROM active_tasks
+            WHERE {overdue_where} AND {bug_filter}
+              AND due_date < CURDATE()
+              AND {status_expr} NOT IN ('closed', 'completed', 'finished')
+        """, overdue_params)
+        overdue_bug_count = scalar_from_row(cur.fetchone(), 'c')
+
+        tester_ctx['created_completion_count'] = lifecycle_counts['Finished'] + lifecycle_counts['Closed']
+
+        # Finished/Closed KPIs represent lifecycle events in the selected window,
+        # including work created before that window.
+        for label, states, column in (
+            ('Finished', "('finished')", 'completed_at'),
+            ('Closed', "('closed', 'completed')", 'closed_at'),
+        ):
+            lifecycle_where, lifecycle_params = assignee_sql(date_column=column)
+            cur.execute(f"""
+                SELECT COUNT(*) AS c FROM active_tasks
+                WHERE {lifecycle_where} AND {status_expr} IN {states}
+            """, lifecycle_params)
+            lifecycle_counts[label] = scalar_from_row(cur.fetchone(), 'c')
 
         # Total assigned should match the work-type breakdown and include all assigned task types.
         tester_ctx['tester_work_assigned'] = total_assigned_work
@@ -1132,6 +1156,8 @@ def dashboard_view(request, personal=False):
         'db_user': tenant.get('db_user'),
         'db_password': tenant.get('db_password')
     })
+    from .db_helpers import ensure_task_archive_schema
+    ensure_task_archive_schema(conn)
     cur = conn.cursor()
     role_ctx = _load_user_role_context(cur, request, member_id)
     is_tester = role_ctx['is_tester']
@@ -1234,7 +1260,7 @@ def dashboard_view(request, personal=False):
                 WHERE assigned_type='member'
                   AND assigned_to IN ({placeholders})
                   AND {status_expr} IN ('closed', 'completed')
-                """ + DW,
+                """ + " AND DATE(closed_at) BETWEEN %s AND %s",
                 tuple(visible_user_ids) + dwp,
             )
             tasks_completed = scalar_from_row(cur.fetchone(), 'c')
@@ -1272,7 +1298,7 @@ def dashboard_view(request, personal=False):
                 WHERE assigned_type='member'
                   AND assigned_to IN ({placeholders})
                   AND {status_expr} = 'finished'
-                """ + DW,
+                """ + " AND DATE(completed_at) BETWEEN %s AND %s",
                 tuple(visible_user_ids) + dwp,
             )
             tasks_finished = scalar_from_row(cur.fetchone(), 'c')
@@ -1300,6 +1326,7 @@ def dashboard_view(request, personal=False):
         tasks_reopened = 0
 
     progress_closed = progress_inprogress = progress_open = 0
+    created_done_count = 0
     try:
         if visible_user_ids:
             placeholders = ','.join(['%s'] * len(visible_user_ids))
@@ -1322,7 +1349,9 @@ def dashboard_view(request, personal=False):
                 else:
                     items = [(r[0], int(r[1] or 0)) for r in rows]
                 for status, cnt in items:
-                    s = (status or '').lower()
+                    s = (status or '').strip().lower()
+                    if s in ('finished', 'closed', 'completed'):
+                        created_done_count += cnt
                     if s in TASK_CLOSED_STATUSES:
                         progress_closed += cnt
                     elif s in ('in progress', 'review', 'in-progress'):
@@ -1606,7 +1635,7 @@ def dashboard_view(request, personal=False):
                     SELECT COUNT(*) as cnt FROM active_tasks
                     WHERE {timeline_scope_sql}
                       AND {TASK_STATUS_SQL} IN ('completed', 'closed')
-                      AND DATE(updated_at) = %s
+                      AND DATE(closed_at) = %s
                 """, tuple(params))
                 completed_row = cur.fetchone()
                 if isinstance(completed_row, dict):
@@ -1620,7 +1649,7 @@ def dashboard_view(request, personal=False):
                     SELECT COUNT(*) as cnt FROM active_tasks
                     WHERE {timeline_scope_sql}
                       AND {TASK_STATUS_SQL} = 'finished'
-                      AND DATE(updated_at) = %s
+                      AND DATE(completed_at) = %s
                 """, tuple(params))
                 finished_row = cur.fetchone()
                 if isinstance(finished_row, dict):
@@ -1692,7 +1721,8 @@ def dashboard_view(request, personal=False):
             try:
                 cur.execute(f"""SELECT COUNT(*) c FROM active_tasks WHERE assigned_type='member' AND assigned_to IN ({ph})
                     AND due_date IS NOT NULL AND due_date < CURDATE()
-                    AND {status_expr} NOT IN ('closed','completed','finished')""" + DW, tuple(vids) + dwp)
+                    AND {status_expr} NOT IN ('closed','completed','finished')"""
+                    + " AND DATE(due_date) BETWEEN %s AND %s", tuple(vids) + dwp)
                 overdue_count = scalar_from_row(cur.fetchone(), 'c')
             except Exception:
                 overdue_count = 0
@@ -1742,7 +1772,7 @@ def dashboard_view(request, personal=False):
             activity_feed = []
         try:
             _tot = int(assigned_count or 0)
-            _done = int(tasks_completed or 0) + int(tasks_finished or 0)
+            _done = created_done_count
             completion_rate = round(100 * _done / _tot) if _tot else 0
         except Exception:
             completion_rate = 0
@@ -1764,6 +1794,8 @@ def dashboard_view(request, personal=False):
         'active_work': active_work,
         'activity_feed': activity_feed,
         'completion_rate': completion_rate,
+        'completion_count': created_done_count,
+        'completion_total': assigned_count,
         'assigned_count': assigned_count,
         'active_projects': active_projects,
         'projects_completed': projects_completed,
@@ -1849,8 +1881,11 @@ def dashboard_view(request, personal=False):
         ctx['tasks_finished'] = b_fixed
         ctx['tasks_reopened'] = b_retest
         ctx['overdue_count'] = _g('today_overdue_bugs')
-        ctx['total_tasks'] = max(bug_total, b_new + b_prog + b_closed)
-        ctx['completion_rate'] = _g('execution_rate') or (round(100 * (b_fixed + b_closed) / bug_total) if bug_total else 0)
+        ctx['total_tasks'] = _g('tester_work_assigned')
+        ctx['completion_count'] = _g('created_completion_count')
+        ctx['completion_total'] = _g('tester_work_assigned')
+        ctx['completion_rate'] = (round(100 * ctx['completion_count'] / ctx['completion_total'])
+                                  if ctx['completion_total'] else 0)
         ctx['tasks_completed'] = b_closed
         # priority load (open bugs by severity/priority)
         ctx['pri_critical_open'] = _g('tester_priority_critical')

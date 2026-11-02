@@ -301,6 +301,8 @@ TENANT_DDL = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       closure_date DATE,
+      completed_at DATETIME DEFAULT NULL,
+      closed_at DATETIME DEFAULT NULL,
       is_archived TINYINT(1) NOT NULL DEFAULT 0,
       archived_at DATETIME DEFAULT NULL,
       archived_by INT DEFAULT NULL,
@@ -622,6 +624,8 @@ class DBInitializer:
         try:
           for ddl in TENANT_DDL:
               cur.execute(ddl)
+          from .db_helpers import ensure_task_archive_schema
+          ensure_task_archive_schema(conn)
         except Exception as e:
           logger.error(f"[init] Error executing DDL on {db_name}: {e}")
           raise e
