@@ -12,6 +12,7 @@ from django.core.files.storage import default_storage
 
 # helper: get connection for current tenant
 from .db_helpers import get_tenant_conn, get_visible_task_user_ids, get_tenant_work_types, resolve_tenant_key_from_request, ensure_task_archive_schema
+from .task_dates import task_date_assignments, task_date_insert_values
 from .notifications import NotificationManager
 from .rbac import require_permission, has_permission
 import json
@@ -198,11 +199,11 @@ def create_task_view(request):
 
         # --- INSERT ---
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type, 
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -1154,18 +1155,18 @@ def api_update_status(request):
 
     # 2. SET CLOSURE DATE ONLY WHEN STATUS BECOMES 'Closed' or 'Finished'
     if new_status in ["Closed", "Finished"]:
-        cur.execute("""
+        cur.execute(f"""
             UPDATE active_tasks
-            SET status=%s,
+            SET {task_date_assignments(new_status)}, status=%s,
                 closure_date=NOW(),
                 updated_at=NOW()
             WHERE id=%s AND (status IS NULL OR status <> %s)
         """, (new_status, task_id, new_status))
     else:
         # 3. FOR ANY OTHER STATUS → remove closure date?
-        cur.execute("""
+        cur.execute(f"""
             UPDATE active_tasks
-            SET status=%s,
+            SET {task_date_assignments(new_status)}, status=%s,
                 closure_date=NULL,
                 updated_at=NOW()
             WHERE id=%s AND (status IS NULL OR status <> %s)
@@ -1971,10 +1972,10 @@ def bulk_import_csv_view(request):
 
                     # Insert task
                     cur.execute(
-                        """INSERT INTO tasks
+                        f"""INSERT INTO tasks
                            (project_id, subproject_id, title, description, status, priority, work_type,
-                            assigned_to, assigned_type, created_by, due_date, created_at)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                            assigned_to, assigned_type, created_by, due_date, created_at, completed_at, closed_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
                         (
                             int(project_id),
                             int(subproject_id) if subproject_id else None,
@@ -2335,6 +2336,7 @@ def api_task_update(request):
 
         status = request.POST.get('status')
         if status is not None:
+            updates.insert(0, task_date_assignments(status))
             updates.append("status = %s")
             params.append(status)
 
@@ -2561,8 +2563,8 @@ def edit_task_view(request, task_id):
 
         # Perform update
         cur.execute(
-            """UPDATE active_tasks
-               SET title=%s, description=%s, status=%s, priority=%s, severity=%s, due_date=%s, closure_date=%s, updated_at=NOW()
+            f"""UPDATE active_tasks
+               SET {task_date_assignments(status)}, title=%s, description=%s, status=%s, priority=%s, severity=%s, due_date=%s, closure_date=%s, updated_at=NOW()
                WHERE id=%s""",
             (title, description, status, priority, severity, due_date, closure_date, task_id),
         )
@@ -2992,11 +2994,11 @@ def create_bug_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority, severity,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -3130,11 +3132,11 @@ def create_story_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -3270,11 +3272,11 @@ def create_defect_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -3408,11 +3410,11 @@ def create_subtask_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -3551,11 +3553,11 @@ def create_report_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -3692,11 +3694,11 @@ def create_change_request_view(request):
 
         # INSERT
         cur.execute(
-            """INSERT INTO tasks
+            f"""INSERT INTO tasks
                (project_id, subproject_id, title, description, status, priority,
                 assigned_to, assigned_type, created_by, due_date, closure_date, work_type,
-                si_browser, si_resolution, si_os, si_timestamp, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())""",
+                si_browser, si_resolution, si_os, si_timestamp, created_at, completed_at, closed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(), {task_date_insert_values(status)})""",
             (
                 project_id,
                 subproject_id,
@@ -4102,9 +4104,9 @@ def update_task_status(request, task_id):
         closure_date = datetime.date.today() if new_status == "Closed" else None
 
         # Update task status
-        cur.execute('''
+        cur.execute(f'''
             UPDATE active_tasks
-            SET status = %s, closure_date = %s, updated_at = NOW()
+            SET {task_date_assignments(new_status)}, status = %s, closure_date = %s, updated_at = NOW()
             WHERE id = %s
         ''', (new_status, closure_date, task_id))
         

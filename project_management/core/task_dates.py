@@ -1,52 +1,42 @@
-"""Stable task lifecycle timestamps, shared by every task write path."""
+"""Stable task dates maintained by task writes, without MySQL SUPER privileges."""
 
-TASK_DATE_TRIGGERS = {
-    "tasks_lifecycle_insert_v1": """
-        CREATE TRIGGER tasks_lifecycle_insert_v1 BEFORE INSERT ON tasks
-        FOR EACH ROW
-        BEGIN
-            SET NEW.completed_at = CASE
-                WHEN LOWER(TRIM(COALESCE(NEW.status, ''))) IN ('finished', 'completed')
-                THEN NOW() ELSE NULL END;
-            SET NEW.closed_at = CASE
-                WHEN LOWER(TRIM(COALESCE(NEW.status, ''))) IN ('closed', 'completed')
-                THEN NOW() ELSE NULL END;
-        END
-    """,
-    "tasks_lifecycle_update_v1": """
-        CREATE TRIGGER tasks_lifecycle_update_v1 BEFORE UPDATE ON tasks
-        FOR EACH ROW
-        BEGIN
-            IF LOWER(TRIM(COALESCE(NEW.status, ''))) IN ('finished', 'completed') THEN
-                IF LOWER(TRIM(COALESCE(OLD.status, ''))) NOT IN ('finished', 'completed') THEN
-                    SET NEW.completed_at = NOW();
-                ELSE
-                    SET NEW.completed_at = OLD.completed_at;
-                END IF;
-            ELSEIF LOWER(TRIM(COALESCE(NEW.status, ''))) = 'closed' THEN
-                SET NEW.completed_at = OLD.completed_at;
-            ELSE
-                SET NEW.completed_at = NULL;
-            END IF;
-            IF LOWER(TRIM(COALESCE(NEW.status, ''))) IN ('closed', 'completed') THEN
-                IF LOWER(TRIM(COALESCE(OLD.status, ''))) NOT IN ('closed', 'completed') THEN
-                    SET NEW.closed_at = NOW();
-                ELSE
-                    SET NEW.closed_at = OLD.closed_at;
-                END IF;
-            ELSE
-                SET NEW.closed_at = NULL;
-            END IF;
-        END
-    """,
-}
+
+def task_date_assignments(new_status):
+    """SQL assignments evaluated BEFORE status changes (MySQL evaluates left to right).
+
+    Only fixed SQL is returned; user-supplied status text is never interpolated.
+    Repeated saves preserve dates; reopening clears them for the next lifecycle.
+    """
+    state = (new_status or '').strip().lower()
+    old_state = "LOWER(TRIM(COALESCE(status, '')))"
+    if state in ('finished', 'completed'):
+        completed = (f"CASE WHEN {old_state} IN ('finished', 'completed') "
+                     "THEN completed_at ELSE NOW() END")
+    elif state == 'closed':
+        completed = 'completed_at'
+    else:
+        completed = 'NULL'
+    if state in ('closed', 'completed'):
+        closed = (f"CASE WHEN {old_state} IN ('closed', 'completed') "
+                  "THEN closed_at ELSE NOW() END")
+    else:
+        closed = 'NULL'
+    return f"completed_at = {completed}, closed_at = {closed}"
+
+
+def task_date_insert_values(status):
+    """Timestamp values for terminal tasks created directly or by bulk import."""
+    state = (status or '').strip().lower()
+    completed = 'NOW()' if state in ('finished', 'completed') else 'NULL'
+    closed = 'NOW()' if state in ('closed', 'completed') else 'NULL'
+    return f"{completed}, {closed}"
 
 
 def ensure_task_date_schema(cur):
-    """Idempotent tenant upgrade. Unknown historical completion dates stay NULL.
+    """Idempotent tenant upgrade without CREATE TRIGGER or global settings changes.
 
-    Do not backfill from updated_at: a description edit may have changed it.
-    Called before refreshing active_tasks so the view includes the new columns.
+    Unknown historical dates stay NULL; updated_at may reflect a later edit.
+    Called before refreshing active_tasks to include the new date columns.
     """
     for name in ('completed_at', 'closed_at'):
         cur.execute(f"SHOW COLUMNS FROM tasks LIKE '{name}'")
@@ -54,17 +44,14 @@ def ensure_task_date_schema(cur):
             try:
                 cur.execute(f"ALTER TABLE tasks ADD COLUMN {name} DATETIME DEFAULT NULL")
             except Exception as exc:
-                # Another worker may have added the same column concurrently.
                 if not exc.args or exc.args[0] != 1060:
                     raise
-    for name, ddl in TASK_DATE_TRIGGERS.items():
+    # Remove only the triggers from our earlier implementation, if installed.
+    # DROP TRIGGER does not require the binary-log SUPER privilege for creation.
+    for name in ('tasks_lifecycle_insert_v1', 'tasks_lifecycle_update_v1'):
         cur.execute(
             "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS "
             "WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = %s", (name,)
         )
-        if not cur.fetchone():
-            try:
-                cur.execute(ddl)
-            except Exception as exc:
-                if not exc.args or exc.args[0] != 1359:
-                    raise
+        if cur.fetchone():
+            cur.execute(f"DROP TRIGGER `{name}`")
