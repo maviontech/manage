@@ -528,11 +528,139 @@
     .desc-section-body { padding-top:8px; color:#0f172a; }
     .desc-section ol { margin:8px 0 0 18px; padding-left:6px; }
     .desc-paragraph { margin-bottom:10px; }
+
+    {% if issue.issue_type|lower == 'story' %}
+    .story-detail {
+        --story-surface: #fff;
+        --story-muted: #f3f6fc;
+        --story-border: #e0e8f6;
+        --story-text: #16233b;
+        --story-secondary: #4c607e;
+        --story-blue: #1852be;
+        --story-red: #a62424;
+        --story-green: #137442;
+    }
+    [data-theme="dark"] .story-detail {
+        --story-surface: #172234;
+        --story-muted: #202e46;
+        --story-border: #354762;
+        --story-text: #edf3ff;
+        --story-secondary: #b4c3db;
+        --story-blue: #8ab4ff;
+        --story-red: #ff9a9a;
+        --story-green: #77dca3;
+    }
+    .story-detail.feedback-detail-container { max-width: 1500px !important; }
+    .story-detail .detail-content {
+        grid-template-columns: minmax(0, 1fr) minmax(280px, 25%) !important;
+        gap: clamp(16px, 2vw, 30px) !important;
+    }
+    .story-detail .status-bar,
+    .story-detail .description-card,
+    .story-detail .detail-sidebar .card {
+        background: var(--story-surface);
+        border: 1px solid var(--story-border);
+        border-radius: 16px;
+        color: var(--story-text);
+        box-shadow: 0 6px 20px rgb(30 64 122 / 5%);
+    }
+    .story-detail .status-bar {
+        gap: 8px 24px;
+        padding: 12px 20px;
+        margin-bottom: 12px;
+    }
+    .story-detail .status-item .label,
+    .story-detail .description-card .desc-meta,
+    .story-detail .description-footer,
+    .story-detail .metadata-group label,
+    .story-detail .user-email,
+    .story-detail .date-item { color: var(--story-secondary); }
+    .story-detail .description-card::before { display: none; }
+    .story-detail .description-card .card-header {
+        background: var(--story-surface);
+        border-color: var(--story-border);
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+    .story-detail .description-card .card-header > :first-child { flex-wrap: wrap; min-width: 0; }
+    .story-detail .description-summary { overflow-wrap: anywhere; }
+    .story-detail .desc-badge { border-radius: 8px; box-shadow: none; }
+    .story-detail .desc-action-btn { border-color: var(--story-border); }
+    .story-detail .desc-action-btn,
+    .story-detail .show-more { color: var(--story-blue); }
+    .story-detail .desc-action-btn:hover { background: var(--story-muted); transform: none; }
+    .story-detail .description-content { padding: 16px clamp(0px, 1vw, 12px); color: var(--story-text); }
+    .story-detail .story-section {
+        --section-color: var(--story-blue);
+        border: 1px solid color-mix(in srgb, var(--section-color) 38%, var(--story-surface));
+        background: color-mix(in srgb, var(--section-color) 7%, var(--story-surface));
+        border-radius: 12px;
+        margin-bottom: 14px;
+        padding: 10px 14px;
+        overflow-wrap: anywhere;
+    }
+    .story-detail .story-section:last-child { margin-bottom: 0; }
+    .story-detail .story-current { --section-color: var(--story-red); }
+    .story-detail .story-proposed { --section-color: var(--story-green); }
+    .story-detail .story-section h3 {
+        display: flex;
+        align-items: baseline;
+        gap: 11px;
+        margin: 0 0 4px;
+        font-size: 17px;
+        font-weight: 750;
+        line-height: 1.35;
+        color: var(--section-color);
+    }
+    .story-detail .story-section-body { margin-inline-start: 28px; }
+    .story-detail .story-section-body > :last-child { margin-bottom: 0; }
+    .story-detail .story-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .story-detail .story-section pre {
+        color: var(--story-text);
+        background: var(--story-muted);
+        border: 1px solid var(--story-border);
+        white-space: pre-wrap;
+    }
+    .story-detail .story-section code { color: var(--story-text); background: var(--story-muted); }
+    .story-detail .story-criteria ul { list-style: none; padding-inline-start: 18px; }
+    .story-detail .story-criteria ul > li { position: relative; }
+    .story-detail .story-criteria ul > li::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: -17px;
+        top: .64em;
+        width: 8px;
+        height: 4px;
+        border: solid var(--story-green);
+        border-width: 0 0 2px 2px;
+        transform: rotate(-45deg);
+    }
+    .story-detail .detail-sidebar .card-header {
+        background: var(--story-muted);
+        border-color: var(--story-border);
+    }
+    .story-detail .detail-sidebar .card-header h3,
+    .story-detail .user-name { color: var(--story-text); }
+    .story-detail .metadata-group .user-info {
+        background: var(--story-muted);
+        border-radius: 9px;
+        padding: 10px 12px;
+        overflow-wrap: anywhere;
+    }
+    .story-detail .metadata-group .user-info i { color: var(--story-blue); }
+    .story-detail .metadata-group label { letter-spacing: .02em; }
+    @media (max-width: 900px) {
+        .story-detail .detail-content { grid-template-columns: minmax(0, 1fr) !important; }
+    }
+    @media (max-width: 520px) {
+        .story-detail .story-section-body { margin-inline-start: 0; }
+    }
+    {% endif %}
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="feedback-detail-container">
+<div class="feedback-detail-container{% if issue.issue_type|lower == 'story' %} story-detail{% endif %}">
     <!-- Header Section -->
     <div class="detail-header">
         <div class="header-left">
@@ -580,6 +708,98 @@
             const showMoreBtn = document.getElementById('showMoreBtn');
             const src = document.getElementById('descriptionSource');
             if (!descEl) return;
+            const isStory = Boolean(descEl.closest('.story-detail'));
+            {% if issue.issue_type|lower == 'story' %}
+
+            function renderStoryDescription(raw) {
+                const content = document.createElement('div');
+                const isRichText = /<[a-z][\s\S]*>/i.test(raw);
+                if (isRichText) {
+                    content.append(...Array.from(descEl.childNodes, node => node.cloneNode(true)));
+                } else {
+                    content.textContent = raw;
+                }
+
+                const headings = {
+                    'user story': ['user', 'User Story', 'fa-book-open'],
+                    'current behavior': ['current', 'Current Behavior', 'fa-exclamation-triangle'],
+                    'proposed behavior': ['proposed', 'Proposed Behavior', 'fa-bullseye'],
+                    'acceptance criteria': ['criteria', 'Acceptance Criteria', 'fa-check-square'],
+                    'story points': ['points', 'Story Points', 'fa-list-ol']
+                };
+                const headingNames = 'user story|current behaviou?r|proposed behaviou?r|acceptance criteria|story points';
+                const marker = new RegExp(
+                    '(?:\\*\\*[ \\t]*(' + headingNames + ')[ \\t]*:?[ \\t]*\\*\\*[ \\t]*:?|'
+                    + '^[ \\t]*(?:#{1,6}[ \\t]+)?(' + headingNames + ')[ \\t]*(?::|$))',
+                    'gim'
+                );
+                const sections = document.createDocumentFragment();
+                const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+                let startNode = content;
+                let startOffset = 0;
+                let heading;
+                let foundHeading = false;
+
+                function appendSection(endNode, endOffset) {
+                    const range = document.createRange();
+                    range.setStart(startNode, startOffset);
+                    range.setEnd(endNode, endOffset);
+                    const body = range.cloneContents();
+                    const bodyText = body.textContent.trim();
+                    if (!bodyText && !body.querySelector('img, video, audio, iframe, table, hr')) return;
+
+                    const wrapper = document.createElement(heading ? 'section' : 'div');
+                    const sectionBody = document.createElement('div');
+                    if (heading) {
+                        const [type, title, icon] = heading;
+                        wrapper.className = 'story-section story-' + type;
+                        const label = document.createElement('h3');
+                        const symbol = document.createElement('i');
+                        symbol.className = 'fas ' + icon;
+                        symbol.setAttribute('aria-hidden', 'true');
+                        label.append(symbol, title);
+                        wrapper.append(label);
+                        sectionBody.className = 'story-section-body';
+
+                        const lines = bodyText.split(/\r?\n/).filter(line => line.trim());
+                        const bullet = /^\s*[-*]\s+/;
+                        if (!isRichText && type === 'criteria' && lines.every(line => bullet.test(line))) {
+                            const list = document.createElement('ul');
+                            for (const line of lines) {
+                                const item = document.createElement('li');
+                                item.textContent = line.replace(bullet, '');
+                                list.append(item);
+                            }
+                            sectionBody.append(list);
+                        }
+                    }
+                    if (isRichText) {
+                        sectionBody.append(body);
+                    } else if (!sectionBody.childNodes.length) {
+                        sectionBody.classList.add('story-plain');
+                        sectionBody.textContent = bodyText;
+                    }
+                    wrapper.append(sectionBody);
+                    sections.append(wrapper);
+                }
+
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    if (node.parentElement.closest('pre, code, li, blockquote, script, style')) continue;
+                    for (const match of node.data.matchAll(marker)) {
+                        appendSection(node, match.index);
+                        const key = (match[1] || match[2]).toLowerCase().replace('behaviour', 'behavior');
+                        heading = headings[key];
+                        foundHeading = true;
+                        startNode = node;
+                        startOffset = match.index + match[0].length;
+                    }
+                }
+                if (foundHeading || !isRichText) {
+                    appendSection(content, content.childNodes.length);
+                    if (sections.childNodes.length) descEl.replaceChildren(sections);
+                }
+            }
+            {% endif %}
 
             // ---- 1) Split Description into Steps / Expected / Actual cards ----
             // Bug descriptions embed these fields with **Marker:** headings for both
@@ -599,6 +819,9 @@
             }
             try {
                 const raw = src ? (src.textContent || '') : '';
+                {% if issue.issue_type|lower == 'story' %}
+                if (raw.trim()) renderStoryDescription(raw);
+                {% else %}
                 const isHtml = /<[a-z][\s\S]*>/i.test(raw);
                 const markerRe = /\*\*\s*(steps\s*to\s*reproduce|expected\s*behaviou?r|actual\s*behaviou?r)\s*:?\s*\*\*/gi;
                 if (isHtml) {
@@ -653,6 +876,7 @@
                     }).filter(Boolean).join('\n');
                     if(out) descEl.innerHTML = out;
                 }
+                {% endif %}
             } catch (e){ console.error('desc parse failed',e); }
 
             // ---- 2) Word count + collapse/expand (measured AFTER sectioning) ----
@@ -662,11 +886,16 @@
                 descEl.classList.toggle('collapsed', collapsed);
                 if (btnToggle) btnToggle.innerHTML = collapsed ? '<i class="fas fa-chevron-down"></i>' : '<i class="fas fa-chevron-up"></i>';
                 if (showMoreBtn) showMoreBtn.textContent = collapsed ? 'Show more' : 'Show less';
+                if (isStory) {
+                    for (const button of [btnToggle, showMoreBtn]) {
+                        if (button) button.setAttribute('aria-expanded', String(!collapsed));
+                    }
+                }
             }
             descEl.classList.remove('collapsed');
             const needsToggle = descEl.scrollHeight > 240;
             if (needsToggle) {
-                setCollapsed(true);
+                setCollapsed(!isStory);
                 if (btnToggle) btnToggle.style.display = '';
                 if (showMoreBtn) showMoreBtn.style.display = '';
             } else {
@@ -712,7 +941,7 @@
                     <div style="display:flex;align-items:center;gap:12px;">
                         <span class="desc-badge"><i class="fas fa-info-circle"></i> Description</span>
                         <div style="display:flex;flex-direction:column;">
-                            <div style="font-size:16px;font-weight:800;">{{ issue.summary|truncatechars:60 }}</div>
+                            <div class="description-summary" style="font-size:16px;font-weight:800;">{% if issue.issue_type|lower == 'story' %}{{ issue.summary }}{% else %}{{ issue.summary|truncatechars:60 }}{% endif %}</div>
                             <div class="desc-meta">{{ issue.reporter_name|default:issue.reporter_email }} • Created {{ issue.created_at|date:"d M Y" }}</div>
                         </div>
                     </div>
@@ -725,7 +954,7 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="description-content collapsed tl-richtext" id="descriptionContent">
+                    <div class="description-content{% if issue.issue_type|lower != 'story' %} collapsed{% endif %} tl-richtext" id="descriptionContent">
                         {{ issue.description|safe|default:"No description provided." }}
                         </div>
                         <pre id="descriptionSource" style="display:none">{{ issue.description|default:"" }}</pre>
