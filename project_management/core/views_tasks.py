@@ -2170,6 +2170,8 @@ def api_tasks_search(request):
     cur = conn.cursor()
     try:
         like = f"%{q}%"
+        id_match = re.fullmatch(r"(?:TASK-)?([0-9]+)", q, re.IGNORECASE)
+        exact_id = (id_match[1].lstrip('0') or '0') if id_match else ''
         cur.execute("""
             SELECT
                 t.id,
@@ -2182,10 +2184,11 @@ def api_tasks_search(request):
                 END AS assigned_to_display,
                 (SELECT p.name FROM projects p WHERE p.id = t.project_id) AS project_name
             FROM active_tasks t
-            WHERE (CAST(t.id AS CHAR) LIKE %s OR t.title LIKE %s OR t.description LIKE %s)
-            ORDER BY t.id DESC
+            WHERE (CAST(t.id AS CHAR) = %s OR CAST(t.id AS CHAR) LIKE %s
+                OR t.title LIKE %s OR t.description LIKE %s)
+            ORDER BY (CAST(t.id AS CHAR) = %s) DESC, t.id DESC
             LIMIT 20
-        """, (like, like, like))
+        """, (exact_id, like, like, like, exact_id))
 
         rows = cur.fetchall() or []
         tasks = []

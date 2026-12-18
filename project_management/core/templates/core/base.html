@@ -1461,6 +1461,23 @@
       text-overflow: ellipsis;
     }
     
+    .search-task-heading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-task-id {
+      flex-shrink: 0;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: #eff6ff;
+      color: #1e40af;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
     .search-result-meta {
       font-size: 12px;
       color: #6b7280;
@@ -1862,6 +1879,7 @@
           html += '<div class="search-result-section">';
           html += '<div class="search-section-title"><i class="fa fa-tasks"></i> Tasks</div>';
           results.tasks.forEach(task => {
+            const taskCode = 'TASK-' + String(task.id).padStart(4, '0');
             const meta = (task.project_name ? task.project_name : task.assigned_to_display || task.status || 'Task');
             html += `
               <a href="/tasks/${task.id}/view/" class="search-result-item" style="text-decoration: none; color: inherit;">
@@ -1869,7 +1887,10 @@
                   <i class="fa fa-tasks"></i>
                 </div>
                 <div class="search-result-info">
-                  <div class="search-result-title">${escapeHtml(task.title)}</div>
+                  <div class="search-task-heading">
+                    <span class="search-task-id">${escapeHtml(taskCode)}</span>
+                    <div class="search-result-title">${escapeHtml(task.title)}</div>
+                  </div>
                   <div class="search-result-meta">${escapeHtml(meta)}</div>
                 </div>
               </a>
