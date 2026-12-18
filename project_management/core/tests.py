@@ -1,8 +1,13 @@
 import time
+from io import BytesIO
+from unittest.mock import Mock, patch
 
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.urls import resolve, reverse
+from openpyxl import load_workbook
+from openpyxl.cell.rich_text import TextBlock
 
 from core.middleware import SessionTimeoutMiddleware
 from core.views_tasks import (
@@ -11,6 +16,70 @@ from core.views_tasks import (
     create_story_view,
     split_bug_description,
 )
+
+
+class TaskExcelExportTests(SimpleTestCase):
+    def test_exports_readable_descriptions_with_bold_headings(self):
+        descriptions = [
+            '**User Story:**\n<span style="color: navy">Check availability &amp; eligibility.</span>'
+            '<br style="color: navy"><span>Show the result.</span>\n\n'
+            '**Acceptance Criteria:**\n<ul><li>Reject unavailable managers.</li>'
+            '<li>Keep the existing assignment.</li></ul>\n\n**Story Points:** 2',
+            "Legacy notes: 2 < 3 and 2**3 = 8.\n\n**Expected Behavior:**\nSave the result.",
+            "<div>= Example</div><div><br></div><div>Show &lt; 5&nbsp;days.</div>",
+            None,
+        ]
+        task = {
+            "title": "Manager availability",
+            "project_name": "HRMS",
+            "status": "Open",
+            "priority": "Normal",
+            "work_type": "Story",
+            "due_date": None,
+            "created_at": None,
+            "assigned_type": "member",
+            "member_first_name": "Test",
+            "member_last_name": "User",
+        }
+        connection = Mock()
+        connection.cursor.return_value.fetchall.return_value = [
+            dict(task, id=task_id, description=description)
+            for task_id, description in enumerate(descriptions, start=1)
+        ]
+        request = RequestFactory().get(reverse("export_tasks_excel"), {"personal": "true"})
+        request.session = {"user": {"email": "user@example.com"}, "member_id": 12}
+
+        with patch("core.views_tasks.get_tenant_conn", return_value=connection):
+            response = resolve(request.path).func(request)
+
+        self.assertEqual(response.status_code, 200)
+        workbook = load_workbook(BytesIO(response.content), rich_text=True)
+        worksheet = workbook["Tasks Overview"]
+        self.assertEqual(
+            [str(cell.value) if cell.value is not None else None for cell in worksheet["C"]],
+            [
+                "Description",
+                "User Story:\nCheck availability & eligibility.\nShow the result.\n\n"
+                "Acceptance Criteria:\nReject unavailable managers.\nKeep the existing assignment.\n\n"
+                "Story Points: 2",
+                "Legacy notes: 2 < 3 and 2**3 = 8.\n\nExpected Behavior:\nSave the result.",
+                "= Example\n\nShow < 5 days.",
+                None,
+            ],
+        )
+        self.assertTrue(all(cell.font.bold for cell in worksheet["B"][1:]))
+        for row, headings in (
+            (2, ["User Story:", "Acceptance Criteria:", "Story Points:"]),
+            (3, ["Expected Behavior:"]),
+        ):
+            cell = worksheet.cell(row=row, column=3)
+            self.assertFalse(cell.font.bold)
+            self.assertEqual(
+                [run.text for run in cell.value if isinstance(run, TextBlock) and run.font.bold],
+                headings,
+            )
+        self.assertEqual(worksheet["C4"].data_type, "s")
+        self.assertTrue(worksheet["C2"].alignment.wrap_text)
 
 
 class BugDescriptionSectionsTests(TestCase):

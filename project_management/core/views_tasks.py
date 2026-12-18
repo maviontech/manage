@@ -1,5 +1,7 @@
 
 import csv, io, datetime, os
+import re
+from html.parser import HTMLParser
 from django.shortcuts import render, redirect
 from django.http import JsonResponse, HttpResponseBadRequest, HttpResponse, HttpResponseForbidden
 from django.views.decorators.http import require_POST
@@ -32,7 +34,6 @@ BUG_DESCRIPTION_SECTIONS = (
 
 def split_bug_description(value):
     """Split the combined bug description used by the tasks table into edit fields."""
-    import re
 
     value = value or ""
     marker_pattern = re.compile(
@@ -5489,6 +5490,88 @@ def tasks_overview_view(request):
 # ==============================
 #  EXPORT TASKS TO EXCEL
 # ==============================
+class _TaskDescriptionTextParser(HTMLParser):
+    _BLOCK_TAGS = {
+        "blockquote", "div", "h1", "h2", "h3", "h4", "h5", "h6",
+        "hr", "li", "ol", "p", "pre", "table", "td", "th", "tr", "ul",
+    }
+    _HIDDEN_TAGS = {"script", "style"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self._hidden_tag = None
+        self._added_block_break = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self._HIDDEN_TAGS:
+            self._hidden_tag = tag
+        elif tag == "br":
+            self.parts.append("\n")
+            self._added_block_break = False
+        elif tag in self._BLOCK_TAGS:
+            self._add_block_break()
+
+    def handle_endtag(self, tag):
+        if tag == self._hidden_tag:
+            self._hidden_tag = None
+        elif tag in self._BLOCK_TAGS:
+            self._add_block_break()
+
+    def handle_data(self, data):
+        if self._hidden_tag:
+            return
+        if self._added_block_break and data.lstrip(" \t").startswith("\n"):
+            self.parts.pop()
+        self.parts.append(data)
+        self._added_block_break = False
+
+    def _add_block_break(self):
+        if self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
+            self._added_block_break = True
+
+
+def _task_description_excel_value(description):
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+
+    if not description:
+        return ""
+
+    parser = _TaskDescriptionTextParser()
+    parser.feed(description.replace("\r\n", "\n").replace("\r", "\n"))
+    parser.close()
+    text = "".join(parser.parts).replace("\xa0", " ").strip()
+
+    # Story, bug, and other task forms store section labels with asterisks.
+    heading_pattern = re.compile(r"^([ \t]*)\*\*([^*\n:]+)(?::\*\*|\*\*:)", re.MULTILINE)
+    heading_font = InlineFont(b=True)
+    runs = []
+    start = 0
+    # openpyxl applies the Excel cell length limit only to ordinary strings.
+    remaining = 32767
+    for heading in heading_pattern.finditer(text):
+        body = text[start:heading.end(1)]
+        if len(body) >= remaining:
+            break
+        if body:
+            runs.append(body)
+            remaining -= len(body)
+        label = f"{heading[2]}:"[:remaining]
+        runs.append(TextBlock(heading_font, label))
+        remaining -= len(label)
+        start = heading.end()
+
+    if not runs:
+        return text
+
+    trailing_text = text[start:start + remaining]
+    if trailing_text:
+        runs.append(trailing_text)
+    return CellRichText(runs)
+
+
 def export_tasks_excel(request):
     """
     Export all tasks to Excel with comprehensive details
@@ -5548,6 +5631,7 @@ def export_tasks_excel(request):
         # Define professional colors
         header_fill = PatternFill(start_color='2563EB', end_color='2563EB', fill_type='solid')
         header_font = Font(bold=True, color='FFFFFF', size=11)
+        task_title_font = Font(bold=True)
         border = Border(
             left=Side(style='thin', color='E5E7EB'),
             right=Side(style='thin', color='E5E7EB'),
@@ -5644,7 +5728,7 @@ def export_tasks_excel(request):
                 row_data = [
                     r['id'],
                     r['title'],
-                    r['description'] or '',
+                    _task_description_excel_value(r['description']),
                     r['project_name'] or 'No Project',
                     r['status'],
                     r['priority'] or 'Normal',
@@ -5658,6 +5742,8 @@ def export_tasks_excel(request):
                 ]
                 
                 ws.append(row_data)
+                ws.cell(row=row_num, column=2).font = task_title_font
+                ws.cell(row=row_num, column=3).data_type = 's'
                 
                 # Style data rows
                 for col_num in range(1, len(headers) + 1):
