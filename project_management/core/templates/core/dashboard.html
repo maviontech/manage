@@ -1872,6 +1872,11 @@
 <style>
   .tld{ }
   .tld-bar{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+  .tld-new-task {
+    color: var(--tl-accent-contrast);
+    background: var(--primary-color);
+  }
+  .tld-new-task:hover { background: var(--primary-hover); }
   .tld-pill{font-size:11px;font-weight:600;color:var(--tl-text-muted);background:var(--tl-surface);border:1px solid var(--tl-border);padding:4px 10px;border-radius:99px}
   .tld-pill.bad{color:var(--tl-danger-text);border-color:var(--tl-danger-border);background:var(--tl-danger-bg)}
   .tld-pill.warn{color:var(--tl-warning-text);border-color:var(--tl-warning-border);background:var(--tl-warning-bg)}
@@ -1971,7 +1976,7 @@
           </form>
         </div>
       </div>
-      <a href="{% url 'create_task' %}" class="tl-btn tl-btn-primary">
+      <a href="{% url 'create_task' %}" class="tl-btn tl-btn-primary tld-new-task">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg> New task
       </a>
     </div>
