@@ -251,19 +251,6 @@
   [data-theme="dark"] .team-table tbody tr:hover {
     background: #263040 !important;
   }
-  /* Search dropdown */
-  [data-theme="dark"] .search-dropdown {
-    background: #1e2532 !important;
-    border-color: #334155 !important;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
-  }
-  [data-theme="dark"] .search-result-item {
-    border-color: #334155 !important;
-  }
-  [data-theme="dark"] .search-result-item:hover {
-    background: #263040 !important;
-  }
-
   /* ============================================
      PROFESSIONAL WELCOME BANNER
      ============================================ */
@@ -887,29 +874,6 @@
   .team-chart {
     width: 100%;
     height: 180px;
-  }
-
-  /* ============================================
-     SEARCH DROPDOWN
-     ============================================ */
-  .search-dropdown {
-    border-radius: var(--border-radius-sm);
-    overflow: hidden;
-  }
-
-  .search-result-item {
-    transition: background 0.2s ease;
-    border-bottom: 1px solid var(--theme-border-light);
-  }
-
-  .search-result-item:last-child {
-    border-bottom: none;
-  }
-
-  .search-result-item:hover,
-  .search-result-item:focus {
-    background: var(--theme-surface-hover);
-    outline: none;
   }
 
   /* ============================================
@@ -2141,110 +2105,6 @@ document.addEventListener("DOMContentLoaded", function() {
       }
     });
   });
-
-  // --- DASHBOARD SEARCH BAR ---
-  const searchInput = document.getElementById('global-search');
-  if (searchInput) {
-    // Create dropdown for results
-    let dropdown = document.createElement('div');
-    dropdown.className = 'search-dropdown';
-    dropdown.style.position = 'absolute';
-    dropdown.style.background = 'var(--theme-surface, #fff)';
-    dropdown.style.border = '1px solid var(--theme-border, #e0e0e0)';
-    dropdown.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
-    dropdown.style.zIndex = 1000;
-    dropdown.style.minWidth = '320px';
-    dropdown.style.display = 'none';
-    dropdown.style.maxHeight = '320px';
-    dropdown.style.borderRadius = '8px';
-    dropdown.style.overflowY = 'auto';
-    searchInput.parentNode.appendChild(dropdown);
-
-    function showDropdown(items) {
-      if (!items.length) {
-        dropdown.innerHTML = '<div style="padding:12px;color:var(--theme-text-muted,#888);">No results found<br><small>Try searching for projects, people, teams, or menu items</small></div>';
-      } else {
-        dropdown.innerHTML = items.map(item =>
-          `<div class="search-result-item" style="padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:10px;color:var(--theme-text,inherit);" tabindex="0" data-url="${item.url}">
-            <span style="font-weight:600;color:#60a5fa;">${item.type}</span>
-            <span style="flex:1;color:var(--theme-text,inherit);">${item.label}</span>
-            <span style="color:var(--theme-text-muted,#888);font-size:12px;">${item.extra||''}</span>
-          </div>`
-        ).join('');
-      }
-      dropdown.style.display = 'block';
-      const rect = searchInput.getBoundingClientRect();
-      dropdown.style.left = '0px';
-      dropdown.style.top = (searchInput.offsetHeight + 2) + 'px';
-    }
-
-    function hideDropdown() {
-      dropdown.style.display = 'none';
-    }
-
-    searchInput.addEventListener('input', function() {
-      const q = this.value.trim();
-      if (q.length < 1) {
-        hideDropdown();
-        return;
-      }
-      
-      // Search both tasks and projects using the correct APIs
-      Promise.all([
-        fetch(`/tasks/api/search/?q=${encodeURIComponent(q)}`).then(r => r.ok ? r.json() : {tasks: []}),
-        fetch(`/projects/ajax/search/?q=${encodeURIComponent(q)}`).then(r => r.ok ? r.json() : {results: []})
-      ]).then(([tasksData, projectsData]) => {
-        const results = [];
-        
-        // Add tasks to results
-        (tasksData.tasks || []).forEach(task => {
-          results.push({
-            type: 'Task',
-            label: `#${task.id} - ${task.title}`,
-            extra: task.status || '',
-            url: `/tasks/${task.id}/view/`
-          });
-        });
-        
-        // Add projects to results
-        (projectsData.results || []).forEach(project => {
-          results.push({
-            type: 'Project',
-            label: project.name,
-            extra: `ID: ${project.id}`,
-            url: `/projects/${project.id}/edit/`
-          });
-        });
-        
-        showDropdown(results);
-      }).catch(err => {
-        console.error('Search error:', err);
-        showDropdown([]);
-      });
-    });
-
-    searchInput.addEventListener('focus', function() {
-      if (dropdown.innerHTML) dropdown.style.display = 'block';
-    });
-    searchInput.addEventListener('blur', function() {
-      setTimeout(hideDropdown, 180);
-    });
-
-    dropdown.addEventListener('mousedown', function(e) {
-      const item = e.target.closest('.search-result-item');
-      if (item && item.dataset.url) {
-        window.location = item.dataset.url;
-      }
-    });
-    dropdown.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        const item = document.activeElement;
-        if (item && item.classList.contains('search-result-item') && item.dataset.url) {
-          window.location = item.dataset.url;
-        }
-      }
-    });
-  }
 
   const testerLifecycleCtx = document.getElementById('testerLifecycleChart')?.getContext('2d');
   if (testerLifecycleCtx) {
