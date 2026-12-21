@@ -122,7 +122,7 @@
   <div class="search-filter-card">
     <div class="search-filter-inner">
       <div class="search-input-wrapper">
-        <input type="text" id="taskSearch" class="board-search-input" placeholder="🔍 Search tasks by title, assignee or priority...">
+        <input type="text" id="taskSearch" class="board-search-input" aria-label="Search tasks by ID, title, assignee or priority" placeholder="🔍 Search tasks by ID, title, assignee or priority...">
       </div>
 
       <div class="filter-controls">
@@ -145,6 +145,8 @@
       </div>
     </div>
   </div>
+
+  <div id="boardTaskResult" class="board-task-result" hidden></div>
 
   <!-- Kanban Board -->
   <div class="kanban-board-wrapper">
@@ -367,6 +369,14 @@
   color: #1e40af;
   transform: translateY(-2px);
 }
+
+.board-task-result {
+  max-width: 340px;
+  margin-bottom: 1.25rem;
+  color: var(--tl-text);
+}
+
+.board-task-result .task-card { cursor: pointer; }
 
 /* Kanban Board */
 .kanban-board-wrapper {
@@ -1144,20 +1154,32 @@ async function loadBoard(page=1){
     BOARD_PER_PAGE = Number.isInteger(payload.per_page) && payload.per_page > 0 ? payload.per_page : BOARD_PER_PAGE;
     const totalPages = payload.total_pages || 1;
     const totalCount = payload.total_count || tasks.length;
-    renderAllColumns(tasks);
+    renderBoardTasks(tasks, payload.is_id_search === true);
     renderPagination(pageNum, totalPages);
     updateSummary(pageNum, totalCount, totalPages);
   } catch (err) {
     if (requestVersion !== boardRequestVersion) return;
     console.error("Board load failed", err);
+    renderBoardTasks([], false);
     document.querySelectorAll(".kanban-body").forEach(c => c.innerHTML = '<div class="text-muted text-center p-3">Error loading tasks</div>');
   }
 }
-function renderAllColumns(tasks){
+function renderBoardTasks(tasks, isIdSearch){
+  const board = document.querySelector('.kanban-board-wrapper');
+  const result = document.getElementById('boardTaskResult');
+  board.hidden = isIdSearch;
+  result.hidden = !isIdSearch;
+  result.replaceChildren();
+
+  if (isIdSearch) {
+    if (tasks.length) renderCard(tasks[0], result);
+    else result.textContent = 'No task matches this ID and the current filters.';
+    return;
+  }
+
   document.querySelectorAll(".kanban-body").forEach(c => c.innerHTML = "");
   tasks.forEach(t => renderCard(t));
   initDragDrop();
-
 }
 
 /* Display aliases in the existing workflow columns without changing stored status. */
@@ -1182,14 +1204,14 @@ function getBoardStatus(status) {
 }
 
 /* Card render */
-function renderCard(t){
+function renderCard(t, resultContainer = null){
   if (!t || !t.id || !t.status) {
     console.warn("Invalid task data:", t);
     return;
   }
   
   const boardStatus = getBoardStatus(t.status);
-  const col = Array.from(document.querySelectorAll('.kanban-body'))
+  const col = resultContainer || Array.from(document.querySelectorAll('.kanban-body'))
     .find(column => column.dataset.status === boardStatus);
   if (!col) {
     console.warn('No board column for task status:', t.status, 'task:', t.id);
@@ -1198,11 +1220,13 @@ function renderCard(t){
   
   const card = document.createElement("div");
   card.className = "task-card";
-  card.setAttribute("draggable", "true");
+  card.draggable = !resultContainer;
   card.dataset.id = t.id;
   card.setAttribute("tabindex","0");
   card.setAttribute("role","button");
-  card.setAttribute("aria-label", "Open task " + (t.title || 'Untitled') );
+  const taskCode = 'TASK-' + String(t.id).padStart(4, '0');
+  const title = t.title || 'Untitled';
+  card.setAttribute("aria-label", "Open " + taskCode + ": " + title);
 
   let displayAssignee = "";
   if (t.assigned_to_display) displayAssignee = t.assigned_to_display;
@@ -1221,7 +1245,8 @@ function renderCard(t){
         <i class="${workTypeInfo.icon}"></i>
         ${escapeHtml(workType)}
       </div>
-      <div class="task-title">${escapeHtml(t.title || 'Untitled')}</div>
+      <div class="task-title">${escapeHtml(title)}</div>
+      ${resultContainer ? `<div class="task-meta">${escapeHtml(taskCode)} · ${escapeHtml(t.status)}</div>` : ''}
       <div class="task-meta">
         ${escapeHtml(t.priority || 'Normal')}${t.due_date ? ' • Due ' + escapeHtml(t.due_date) : ''}
       </div>

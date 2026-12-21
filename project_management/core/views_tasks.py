@@ -872,7 +872,14 @@ def board_data_api(request):
     priority = (request.GET.get('priority') or '').strip()
     work_type = (request.GET.get('work_type') or '').strip()
     search_filters, search_params = [], []
-    if search:
+    id_match = re.fullmatch(r"(?:TASK-)?([0-9]+)", search, re.IGNORECASE)
+    if id_match:
+        digits = id_match[1].lstrip('0')
+        # Task IDs are SQL INTs.
+        task_id = int(digits or '0') if len(digits) <= 10 else None
+        search_filters.append("t.id = %s")
+        search_params.append(task_id)
+    elif search:
         search_filters.append("""(
             LOCATE(LOWER(%s), LOWER(COALESCE(t.title, ''))) > 0
             OR LOCATE(LOWER(%s), LOWER(COALESCE(t.priority, 'Normal'))) > 0
@@ -1040,6 +1047,7 @@ def board_data_api(request):
 
     return JsonResponse({
         "tasks": tasks,
+        "is_id_search": bool(id_match),
         "page": page,
         "per_page": per_page,
         "total_count": total_count,
