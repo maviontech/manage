@@ -1,600 +1,250 @@
 {% extends "core/base.html" %}
-{% load static %}
 
-{% block title %}Task Analytics | MavionTech{% endblock %}
+{% block title %}Task Analytics | Trackline{% endblock %}
 
 {% block extra_head %}
 <style>
-  :root {
-    --primary-color: #2563eb;
-    --primary-hover: #1d4ed8;
-    --success-color: #10b981;
-    --warning-color: #f59e0b;
-    --danger-color: #ef4444;
-    --gray-100: #f3f4f6;
-    --gray-200: #e5e7eb;
-    --gray-700: #374151;
-    --gray-800: #1f2937;
-    --border-radius: 8px;
-    --shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  }
-
-  .analytics-container {
-    padding: 2rem;
-    max-width: 1400px;
+  .analytics-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(14px, 1.5vw, 22px);
+    max-width: 1600px;
     margin: 0 auto;
   }
 
-  .page-header {
-    margin-bottom: 2rem;
-  }
-
-  .page-header h1 {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--gray-800);
-    margin-bottom: 0.5rem;
-  }
-
-  .page-header p {
-    color: var(--gray-700);
-    font-size: 1rem;
-  }
-
-  /* Summary Cards */
-  .summary-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 1.5rem;
-    margin-bottom: 2rem;
-  }
-
-  .summary-card {
-    background: white;
-    padding: 1.5rem;
-    border-radius: var(--border-radius);
-    box-shadow: var(--shadow);
-    border-left: 4px solid var(--primary-color);
-  }
-
-  .summary-card.total {
-    border-left-color: var(--primary-color);
-  }
-
-  .summary-card.open {
-    border-left-color: var(--warning-color);
-  }
-
-  .summary-card.in-progress {
-    border-left-color: #3b82f6;
-  }
-
-  .summary-card.closed {
-    border-left-color: var(--success-color);
-  }
-
-  .summary-card.blocked {
-    border-left-color: var(--danger-color);
-  }
-
-  .summary-card h3 {
-    font-size: 0.875rem;
-    color: var(--gray-700);
-    text-transform: uppercase;
-    margin-bottom: 0.5rem;
-    font-weight: 600;
-  }
-
-  .summary-card .count {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--gray-800);
-  }
-
-  /* Work Type Buttons */
-  .work-type-filters {
-    display: flex;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    margin-bottom: 2rem;
-    padding: 1.5rem;
-    background: white;
-    border-radius: var(--border-radius);
-    box-shadow: var(--shadow);
-  }
-
-  .work-type-btn {
-    padding: 0.75rem 1.5rem;
-    border: 2px solid var(--gray-200);
-    background: white;
-    border-radius: var(--border-radius);
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.2s;
+  .analytics-header, .analytics-section-heading, .analytics-pagination {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-  }
-
-  .work-type-btn:hover {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
-  }
-
-  .work-type-btn.active {
-    background: var(--primary-color);
-    color: white;
-    border-color: var(--primary-color);
-  }
-
-  .work-type-btn .badge {
-    background: var(--gray-200);
-    color: var(--gray-800);
-    padding: 0.25rem 0.5rem;
-    border-radius: 12px;
-    font-size: 0.75rem;
-    font-weight: 700;
-  }
-
-  .work-type-btn.active .badge {
-    background: rgba(255, 255, 255, 0.3);
-    color: white;
-  }
-
-  /* Table Container */
-  .table-container {
-    background: white;
-    border-radius: var(--border-radius);
-    box-shadow: var(--shadow);
-    overflow: hidden;
-  }
-
-  .table-header {
-    padding: 1.5rem;
-    border-bottom: 2px solid var(--gray-200);
-    display: flex;
     justify-content: space-between;
-    align-items: center;
+    gap: 14px;
   }
 
-  .table-header h2 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--gray-800);
+  .analytics-header {
+    padding: clamp(16px, 2vw, 24px);
+    border-inline-start: 3px solid var(--tl-accent);
+  }
+
+  .analytics-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .analytics-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    height: 44px;
+    border-radius: 10px;
+    color: var(--tl-accent);
+    background: var(--tl-accent-soft);
+    font-size: 19px;
+  }
+
+  .analytics-heading h1 {
+    margin: 0;
+    font-size: clamp(22px, 2vw, 28px);
+    line-height: 1.2;
+  }
+
+  .analytics-heading p {
+    margin: 5px 0 0;
+    color: var(--tl-text-muted);
+    font-size: 14px;
+  }
+
+  .analytics-page a.tl-btn { text-decoration: none; }
+
+  .analytics-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 12px;
     margin: 0;
   }
 
-  .table-header .total-badge {
-    background: var(--primary-color);
-    color: white;
-    padding: 0.5rem 1rem;
-    border-radius: var(--border-radius);
+  .analytics-metric {
+    padding: 15px 18px;
+    border-inline-start: 3px solid var(--metric-color, var(--tl-accent));
+  }
+
+  .analytics-metric dt { color: var(--tl-text-muted); font-size: 13px; font-weight: 600; }
+  .analytics-metric dd { margin: 4px 0 0; font-size: 30px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .analytics-metric.open { --metric-color: var(--tl-warning-solid); }
+  .analytics-metric.in-progress { --metric-color: var(--tl-info-solid); }
+  .analytics-metric.closed { --metric-color: var(--tl-success-solid); }
+  .analytics-metric.blocked { --metric-color: var(--tl-danger-solid); }
+
+  .analytics-work-types {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--tl-border);
+  }
+
+  .analytics-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 11px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--tl-text-muted);
+    font-size: 13px;
     font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
   }
 
-  /* Interactive Table */
-  .tasks-table {
-    width: 100%;
-    border-collapse: collapse;
+  .analytics-type:hover { background: var(--tl-surface-hover); color: var(--tl-text); }
+  .analytics-type[aria-current="true"] {
+    color: var(--tl-info-text);
+    background: var(--tl-accent-soft);
+    border-color: var(--tl-info-border);
   }
+  .analytics-type[aria-current="true"] .tl-badge { color: inherit; background: var(--tl-surface); }
 
-  .tasks-table thead {
-    background: var(--gray-100);
-  }
+  .analytics-section-heading, .analytics-pagination { padding: 13px 18px; }
+  .analytics-section-heading h2 { margin: 0; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+  .analytics-section-heading > span, .analytics-pagination { color: var(--tl-text-muted); font-size: 13px; }
+  .analytics-section-heading > span { white-space: nowrap; }
 
-  .tasks-table th {
-    padding: 1rem;
-    text-align: left;
-    font-weight: 600;
-    color: var(--gray-700);
-    font-size: 0.875rem;
-    text-transform: uppercase;
-    border-bottom: 2px solid var(--gray-200);
+  .analytics-table-scroll { overflow-x: auto; }
+  .analytics-table { min-width: 790px; }
+  .analytics-table th, .analytics-table td { white-space: nowrap; }
+  .analytics-table .analytics-task-title, .analytics-table .analytics-assignee {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
+  .analytics-table .analytics-task-title { min-width: 13rem; max-width: 36rem; }
+  .analytics-table .analytics-assignee { min-width: 9rem; max-width: 16rem; }
+  .analytics-task-title a { color: var(--tl-text); font-weight: 600; text-decoration: none; }
+  .analytics-task-title a:hover { color: var(--tl-info-text); text-decoration: underline; }
+  .analytics-task-id { color: var(--tl-text-muted); font-weight: 550; font-variant-numeric: tabular-nums; }
+  .analytics-table tr[data-task-row] { cursor: pointer; }
+  .analytics-table .analytics-missing-date { color: var(--tl-text-muted); }
 
-  .tasks-table td {
-    padding: 1rem;
-    border-bottom: 1px solid var(--gray-200);
-  }
+  .analytics-pagination { border-top: 1px solid var(--tl-border); }
+  .analytics-pagination > div { display: flex; align-items: center; gap: 10px; }
+  .analytics-empty { margin: 0; padding: 32px 18px; text-align: center; color: var(--tl-text-muted); }
 
-  .tasks-table tbody tr {
-    transition: background-color 0.2s;
-    cursor: pointer;
-  }
-
-  .tasks-table tbody tr:hover {
-    background: var(--gray-100);
-  }
-
-  .tasks-table tbody tr.hidden {
-    display: none;
-  }
-
-  /* Status Badge */
-  .status-badge {
-    display: inline-block;
-    padding: 0.375rem 0.75rem;
-    border-radius: 12px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-  }
-
-  .status-badge.open {
-    background: #fef3c7;
-    color: #92400e;
-  }
-
-  .status-badge.in-progress,
-  .status-badge.review {
-    background: #dbeafe;
-    color: #1e3a8a;
-  }
-
-  .status-badge.closed {
-    background: #d1fae5;
-    color: #065f46;
-  }
-
-  .status-badge.blocked {
-    background: #fee2e2;
-    color: #991b1b;
-  }
-
-  /* Priority Badge */
-  .priority-badge {
-    display: inline-block;
-    padding: 0.25rem 0.5rem;
-    border-radius: 6px;
-    font-size: 0.75rem;
-    font-weight: 600;
-  }
-
-  .priority-badge.critical {
-    background: #fca5a5;
-    color: #7f1d1d;
-  }
-
-  .priority-badge.high {
-    background: #fed7aa;
-    color: #7c2d12;
-  }
-
-  .priority-badge.normal {
-    background: #d1d5db;
-    color: #1f2937;
-  }
-
-  .priority-badge.low {
-    background: #e0e7ff;
-    color: #3730a3;
-  }
-
-  /* Empty State */
-  .empty-state {
-    padding: 4rem 2rem;
-    text-align: center;
-    color: var(--gray-700);
-  }
-
-  .empty-state svg {
-    width: 80px;
-    height: 80px;
-    margin-bottom: 1rem;
-    opacity: 0.5;
-  }
-
-  .empty-state h3 {
-    font-size: 1.25rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .empty-state p {
-    font-size: 0.875rem;
-  }
-
-  /* Responsive */
-  @media (max-width: 768px) {
-    .analytics-container {
-      padding: 1rem;
-    }
-
-    .summary-cards {
-      grid-template-columns: 1fr;
-    }
-
-    .work-type-filters {
-      flex-direction: column;
-    }
-
-    .table-container {
-      overflow-x: auto;
-    }
-
-    .tasks-table {
-      min-width: 800px;
-    }
-  }
-
-  /* ===== DARK MODE ===== */
-  [data-theme="dark"] .analytics-container {
-    background: transparent;
-  }
-  [data-theme="dark"] .page-header h1 {
-    color: var(--theme-text) !important;
-  }
-  [data-theme="dark"] .page-header p {
-    color: var(--theme-text-secondary) !important;
-  }
-  [data-theme="dark"] .summary-card {
-    background: var(--theme-surface) !important;
-    box-shadow: var(--theme-shadow-md) !important;
-  }
-  [data-theme="dark"] .summary-card h3 {
-    color: var(--theme-text-secondary) !important;
-  }
-  [data-theme="dark"] .summary-card .count {
-    color: var(--theme-text) !important;
-  }
-  [data-theme="dark"] .work-type-filters {
-    background: var(--theme-surface) !important;
-    box-shadow: var(--theme-shadow-md) !important;
-  }
-  [data-theme="dark"] .work-type-btn {
-    background: var(--theme-surface) !important;
-    border-color: var(--theme-border) !important;
-    color: var(--theme-text-secondary) !important;
-  }
-  [data-theme="dark"] .work-type-btn:hover {
-    border-color: #3b82f6 !important;
-    color: #60a5fa !important;
-  }
-  [data-theme="dark"] .work-type-btn.active {
-    background: #2563eb !important;
-    color: #fff !important;
-    border-color: #2563eb !important;
-  }
-  [data-theme="dark"] .work-type-btn .badge {
-    background: var(--theme-border) !important;
-    color: var(--theme-text-secondary) !important;
-  }
-  [data-theme="dark"] .work-type-btn.active .badge {
-    background: rgba(255,255,255,0.3) !important;
-    color: #fff !important;
-  }
-  [data-theme="dark"] .table-container {
-    background: var(--theme-surface) !important;
-    box-shadow: var(--theme-shadow-md) !important;
-  }
-  [data-theme="dark"] .table-header {
-    border-color: var(--theme-border) !important;
-  }
-  [data-theme="dark"] .table-header h2 {
-    color: var(--theme-text) !important;
-  }
-  [data-theme="dark"] .tasks-table thead {
-    background: var(--theme-bg-secondary) !important;
-  }
-  [data-theme="dark"] .tasks-table th {
-    color: var(--theme-text-secondary) !important;
-    border-color: var(--theme-border) !important;
-  }
-  [data-theme="dark"] .tasks-table td {
-    color: var(--theme-text) !important;
-    border-color: var(--theme-border) !important;
-  }
-  [data-theme="dark"] .tasks-table tbody tr:hover {
-    background: var(--theme-surface-hover) !important;
-  }
-  [data-theme="dark"] .status-badge.open {
-    background: rgba(245,158,11,0.15) !important;
-    color: #fbbf24 !important;
-  }
-  [data-theme="dark"] .status-badge.in-progress,
-  [data-theme="dark"] .status-badge.review {
-    background: rgba(59,130,246,0.15) !important;
-    color: #60a5fa !important;
-  }
-  [data-theme="dark"] .status-badge.closed {
-    background: rgba(16,185,129,0.15) !important;
-    color: #34d399 !important;
-  }
-  [data-theme="dark"] .status-badge.blocked {
-    background: rgba(239,68,68,0.15) !important;
-    color: #f87171 !important;
-  }
-  [data-theme="dark"] .priority-badge.critical {
-    background: rgba(239,68,68,0.2) !important;
-    color: #f87171 !important;
-  }
-  [data-theme="dark"] .priority-badge.high {
-    background: rgba(249,115,22,0.2) !important;
-    color: #fb923c !important;
-  }
-  [data-theme="dark"] .priority-badge.normal {
-    background: rgba(100,116,139,0.2) !important;
-    color: #94a3b8 !important;
-  }
-  [data-theme="dark"] .priority-badge.low {
-    background: rgba(99,102,241,0.15) !important;
-    color: #818cf8 !important;
-  }
-  [data-theme="dark"] .empty-state {
-    color: var(--theme-text-secondary) !important;
+  @media (max-width: 600px) {
+    .analytics-header, .analytics-pagination { flex-wrap: wrap; }
+    .analytics-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .analytics-metric:first-child { grid-column: span 2; }
+    .analytics-metric { padding: 12px; }
+    .analytics-metric dd { font-size: 24px; }
+    .analytics-work-types { padding: 12px; gap: 4px; }
+    .analytics-section-heading, .analytics-pagination { padding: 12px; }
   }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="analytics-container">
-  <!-- Page Header -->
-  <div class="page-header">
-    <h1>📊 Task Analytics</h1>
-    <p>Track tasks over time and analyze work by type</p>
-  </div>
+<div class="tl-scope analytics-page">
+  <header class="tl-card analytics-header">
+    <div class="analytics-heading">
+      <span class="analytics-icon" aria-hidden="true"><i class="fa-solid fa-chart-column"></i></span>
+      <div>
+        <h1>Task Analytics</h1>
+        <p>Filter by work type to review tasks and export matching results.</p>
+      </div>
+    </div>
+    <a class="tl-btn tl-btn-primary" href="{% url 'export_task_analytics_excel' %}{% if selected_work_type %}?work_type={{ selected_work_type|urlencode }}{% endif %}">
+      <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Export to Excel
+    </a>
+  </header>
 
-  <!-- Summary Cards -->
-  <div class="summary-cards">
-    <div class="summary-card total">
-      <h3>Total Tasks</h3>
-      <div class="count">{{ total_counts.total_tasks }}</div>
+  <dl class="analytics-metrics" aria-label="Task status totals">
+    <div class="tl-card analytics-metric">
+      <dt>Total Tasks</dt><dd>{{ total_counts.total_tasks }}</dd>
     </div>
-    <div class="summary-card open">
-      <h3>Open</h3>
-      <div class="count">{{ total_counts.open }}</div>
+    <div class="tl-card analytics-metric open">
+      <dt>Open</dt><dd>{{ total_counts.open }}</dd>
     </div>
-    <div class="summary-card in-progress">
-      <h3>In Progress</h3>
-      <div class="count">{{ total_counts.in_progress }}</div>
+    <div class="tl-card analytics-metric in-progress">
+      <dt>In Progress</dt><dd>{{ total_counts.in_progress }}</dd>
     </div>
-    <div class="summary-card closed">
-      <h3>Closed</h3>
-      <div class="count">{{ total_counts.closed }}</div>
+    <div class="tl-card analytics-metric closed">
+      <dt>Closed</dt><dd>{{ total_counts.closed }}</dd>
     </div>
-    <div class="summary-card blocked">
-      <h3>Blocked</h3>
-      <div class="count">{{ total_counts.blocked }}</div>
+    <div class="tl-card analytics-metric blocked">
+      <dt>Blocked</dt><dd>{{ total_counts.blocked }}</dd>
     </div>
-  </div>
+  </dl>
 
-  <!-- Work Type Filter Buttons -->
-  <div class="work-type-filters">
-    <button class="work-type-btn active" data-work-type="all">
-      <span>All Tasks</span>
-      <span class="badge">{{ total_counts.total_tasks }}</span>
-    </button>
-    {% for work_type, data in work_type_data.items %}
-    <button class="work-type-btn" data-work-type="{{ work_type }}">
-      <span>{{ work_type }}</span>
-      <span class="badge">{{ data.total }}</span>
-    </button>
-    {% endfor %}
-  </div>
+  <section class="tl-card" aria-labelledby="analytics-table-title">
+    <nav class="analytics-work-types" aria-label="Filter by work type">
+      <a class="analytics-type" href="{% url 'task_analytics' %}"{% if not selected_work_type %} aria-current="true"{% endif %}>
+        All Tasks <span class="tl-badge tl-badge-neutral">{{ total_counts.total_tasks }}</span>
+      </a>
+      {% for work_type, count in work_type_counts %}
+        <a class="analytics-type" href="?work_type={{ work_type|urlencode }}"{% if work_type == selected_work_type %} aria-current="true"{% endif %}>
+          {{ work_type }} <span class="tl-badge tl-badge-neutral">{{ count }}</span>
+        </a>
+      {% endfor %}
+    </nav>
 
-  <!-- Interactive Tasks Table -->
-  <div class="table-container">
-    <div class="table-header">
-      <h2 id="table-title">All Tasks</h2>
-      <span class="total-badge" id="visible-count">{{ total_counts.total_tasks }} tasks</span>
+    <div class="analytics-section-heading">
+      <h2 id="analytics-table-title">{{ selected_work_type|default:"All Tasks" }}</h2>
+      <span>{{ page_obj.paginator.count }} task{{ page_obj.paginator.count|pluralize }}</span>
     </div>
-    
-    {% if work_type_data %}
-    <table class="tasks-table">
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Title</th>
-          <th>Type</th>
-          <th>Status</th>
-          <th>Priority</th>
-          <th>Assigned To</th>
-          <th>Due Date</th>
-          <th>Created</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for work_type, data in work_type_data.items %}
-          {% for task in data.tasks %}
-          <tr class="task-row" data-work-type="{{ work_type }}">
-            <td><strong>#{{ task.id }}</strong></td>
-            <td>{{ task.title }}</td>
-            <td>
-              <span class="priority-badge normal">{{ work_type }}</span>
-            </td>
-            <td>
-              <span class="status-badge {{ task.status|lower }}">{{ task.status }}</span>
-            </td>
-            <td>
-              <span class="priority-badge {{ task.priority|lower }}">{{ task.priority }}</span>
-            </td>
-            <td>{{ task.assigned_name|default:"Unassigned" }}</td>
-            <td>
-              {% if task.due_date %}
-                {{ task.due_date|date:"M d, Y" }}
-              {% else %}
-                <span style="color: #9ca3af;">No due date</span>
-              {% endif %}
-            </td>
-            <td>{{ task.created_at|date:"M d, Y" }}</td>
-          </tr>
-          {% endfor %}
-        {% endfor %}
-      </tbody>
-    </table>
+
+    {% if page_obj.object_list %}
+      <div class="analytics-table-scroll" tabindex="0" role="region" aria-labelledby="analytics-table-title">
+        <table class="tl-table analytics-table" id="analytics-tasks-table">
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Title</th>
+              <th scope="col">Work type</th>
+              <th scope="col">Status</th>
+              <th scope="col">Priority</th>
+              <th scope="col">Assigned to</th>
+              <th scope="col">Due date</th>
+              <th scope="col">Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for task in page_obj.object_list %}
+              <tr data-task-row>
+                <td><span class="analytics-task-id">#{{ task.id }}</span></td>
+                <td class="analytics-task-title"><a href="{% url 'task_page_view' task.id %}">{{ task.title }}</a></td>
+                <td><span class="work-type-badge work-type-{{ task.work_type|slugify }}">{{ task.work_type }}</span></td>
+                <td><span class="status-badge status-{{ task.status|slugify }}">{{ task.status }}</span></td>
+                <td><span class="priority-badge priority-{{ task.priority|slugify }}">{{ task.priority }}</span></td>
+                <td class="analytics-assignee">{{ task.assigned_name }}</td>
+                <td>{% if task.due_date %}{{ task.due_date|date:"M d, Y" }}{% else %}<span class="analytics-missing-date">No due date</span>{% endif %}</td>
+                <td>{{ task.created_at|date:"M d, Y" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if page_obj.has_other_pages %}
+        <nav class="analytics-pagination" aria-label="Task pages">
+          <span>Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ page_obj.paginator.count }} tasks</span>
+          <div>
+            {% if page_obj.has_previous %}
+              <a class="tl-btn tl-btn-secondary tl-btn-sm" href="?{% if selected_work_type %}work_type={{ selected_work_type|urlencode }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+              <a class="tl-btn tl-btn-secondary tl-btn-sm" href="?{% if selected_work_type %}work_type={{ selected_work_type|urlencode }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>
+            {% endif %}
+          </div>
+        </nav>
+      {% endif %}
     {% else %}
-    <div class="empty-state">
-      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
-      </svg>
-      <h3>No Tasks Found</h3>
-      <p>Start creating tasks to see analytics here.</p>
-    </div>
+      <p class="analytics-empty">{% if selected_work_type %}No tasks match this work type.{% else %}No tasks to display.{% endif %}</p>
     {% endif %}
-  </div>
+  </section>
 </div>
-
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-  const workTypeButtons = document.querySelectorAll('.work-type-btn');
-  const taskRows = document.querySelectorAll('.task-row');
-  const tableTitle = document.getElementById('table-title');
-  const visibleCount = document.getElementById('visible-count');
-
-  // Filter tasks by work type
-  workTypeButtons.forEach(button => {
-    button.addEventListener('click', function() {
-      // Update active button
-      workTypeButtons.forEach(btn => btn.classList.remove('active'));
-      this.classList.add('active');
-
-      const selectedType = this.dataset.workType;
-      let visibleTaskCount = 0;
-
-      // Show/hide rows based on selection
-      taskRows.forEach(row => {
-        if (selectedType === 'all') {
-          row.classList.remove('hidden');
-          visibleTaskCount++;
-        } else if (row.dataset.workType === selectedType) {
-          row.classList.remove('hidden');
-          visibleTaskCount++;
-        } else {
-          row.classList.add('hidden');
-        }
-      });
-
-      // Update table header
-      if (selectedType === 'all') {
-        tableTitle.textContent = 'All Tasks';
-      } else {
-        tableTitle.textContent = selectedType + ' Tasks';
-      }
-      visibleCount.textContent = visibleTaskCount + ' tasks';
-    });
+  document.getElementById('analytics-tasks-table')?.addEventListener('click', (event) => {
+    if (event.target.closest('a') || window.getSelection()?.toString()) return;
+    event.target.closest('tr[data-task-row]')?.querySelector('a')?.click();
   });
-
-  // Add click handler for table rows
-  taskRows.forEach(row => {
-    row.addEventListener('click', function() {
-      const taskId = this.querySelector('td strong').textContent.replace('#', '');
-      // Navigate to task view page
-      window.location.href = '/tasks/' + taskId + '/view/';
-    });
-  });
-
-  // Add hover effect
-  taskRows.forEach(row => {
-    row.addEventListener('mouseenter', function() {
-      this.style.boxShadow = 'inset 0 0 0 2px var(--primary-color)';
-    });
-    
-    row.addEventListener('mouseleave', function() {
-      this.style.boxShadow = 'none';
-    });
-  });
-});
 </script>
 {% endblock %}

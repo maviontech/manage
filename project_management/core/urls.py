@@ -68,6 +68,12 @@ urlpatterns = [
     path("tasks/bulk-import/download-csv-template/", views_tasks.download_csv_template, name="download_csv_template"),
     path("tasks/board/", views_tasks.task_board_view, name="task_board"),
     path("tasks/analytics/", views_tasks.task_analytics_view, name="task_analytics"),
+    path(
+        "tasks/analytics/export-excel/",
+        views_tasks.task_analytics_view,
+        {"export_excel": True},
+        name="export_task_analytics_excel",
+    ),
     path("tasks/work-week/", workweek.work_week_view, name="work_week"),
     path("api/work-week/tasks/", workweek.api_work_week_tasks, name="api_work_week_tasks"),
     

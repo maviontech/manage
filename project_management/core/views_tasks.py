@@ -4541,156 +4541,128 @@ def assign_member_to_task(request, task_id):
 # ==============================
 #  TASK ANALYTICS - WORK TYPE TRACKING
 # ==============================
+_TASK_ANALYTICS_COLUMNS = (
+    ("ID", "id", 10),
+    ("Title", "title", 55),
+    ("Work type", "work_type", 18),
+    ("Status", "status", 18),
+    ("Priority", "priority", 14),
+    ("Assigned to", "assigned_name", 28),
+    ("Due date", "due_date", 16),
+    ("Created", "created_at", 23),
+)
+
+
+def _export_task_analytics_excel(tasks, work_type):
+    from django.utils.text import slugify
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Task Analytics"
+    sheet.append([label for label, _, _ in _TASK_ANALYTICS_COLUMNS])
+    for index, (_, _, width) in enumerate(_TASK_ANALYTICS_COLUMNS, start=1):
+        header = sheet.cell(row=1, column=index)
+        header.fill = PatternFill(fill_type="solid", fgColor="2563EB")
+        header.font = Font(bold=True, color="FFFFFF")
+        sheet.column_dimensions[get_column_letter(index)].width = width
+
+    for row_number, task in enumerate(tasks, start=2):
+        for column_number, (_, field, _) in enumerate(_TASK_ANALYTICS_COLUMNS, start=1):
+            value = task[field]
+            cell = sheet.cell(row=row_number, column=column_number)
+            if isinstance(value, str):
+                cell.value = ILLEGAL_CHARACTERS_RE.sub("", value)
+                cell.data_type = "s"
+            else:
+                if isinstance(value, datetime.datetime) and timezone.is_aware(value):
+                    value = timezone.localtime(value).replace(tzinfo=None)
+                cell.value = value
+                if isinstance(value, datetime.date):
+                    cell.number_format = "mmm dd, yyyy hh:mm" if field == "created_at" else "mmm dd, yyyy"
+
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    output = io.BytesIO()
+    workbook.save(output)
+    filter_name = slugify(work_type)[:40] or "all"
+    filename = f"Trackline_Task_Analytics_{filter_name}_{datetime.date.today():%Y-%m-%d}.xlsx"
+    response = HttpResponse(
+        output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@require_GET
 @require_permission('tasks.view')
-def task_analytics_view(request):
-    """
-    Interactive task analytics page showing tasks grouped by work type (Bug, Story, Defect, etc.)
-    with filtering capabilities and totals display.
-    """
-    from .rbac import has_permission
-    
-    # Check permission
+def task_analytics_view(request, *, export_excel=False):
+    from collections import Counter
+    from django.core.paginator import Paginator
+
     if not has_permission(request, 'tasks.view_analytics'):
         return render(request, 'core/Permission_denied.html', status=403)
-    
+
+    user_id = request.session.get("user_id") or request.session.get("member_id")
+    work_type = request.GET.get("work_type", "")
     conn = get_tenant_conn(request)
-    cur = conn.cursor()
-    
-    # Get current user ID
-    user_id = request.session.get("user_id")
-    if not user_id:
-        user_id = request.session.get("member_id")
-    
-    # Get visible task user IDs based on visibility rules
     visible_user_ids = get_visible_task_user_ids(conn, user_id) if user_id else []
-    
-    # Get tenant-specific work types
-    work_types = get_tenant_work_types(request)
-    
-    # Initialize data structure for each work type
-    work_type_data = {}
-    total_counts = {
-        'total_tasks': 0,
-        'open': 0,
-        'in_progress': 0,
-        'closed': 0,
-        'blocked': 0
-    }
-    
-    # Query tasks grouped by work type and status
+    all_tasks = []
     if visible_user_ids:
         placeholders = ','.join(['%s'] * len(visible_user_ids))
-        
-        # Get all tasks with work type information
-        cur.execute(f"""
-            SELECT 
-                COALESCE(t.work_type, 'Task') AS work_type,
-                t.id,
-                t.title,
-                t.status,
-                t.priority,
-                t.due_date,
-                t.closure_date,
-                t.created_at,
-                t.assigned_to,
-                CONCAT(m.first_name, ' ', m.last_name) AS assigned_name
-            FROM active_tasks t
-            LEFT JOIN members m ON m.id = t.assigned_to
-            WHERE (
-                (t.assigned_type='member' AND t.assigned_to IN ({placeholders}))
-                OR
-                (t.assigned_type='team' AND t.assigned_to IN (
-                    SELECT team_id FROM team_memberships WHERE member_id = %s
-                ))
-            )
-            ORDER BY work_type, FIELD(t.status,'Open','In Progress','Reopen','Review','Blocked','Closed'), t.created_at DESC
-        """, tuple(list(visible_user_ids) + [user_id]))
-        
-        all_tasks = cur.fetchall()
-        
-        # Get count statistics by work type
-        cur.execute(f"""
-            SELECT 
-                COALESCE(work_type, 'Task') AS work_type,
-                status,
-                COUNT(*) AS count
-            FROM active_tasks
-            WHERE (
-                (assigned_type='member' AND assigned_to IN ({placeholders}))
-                OR
-                (assigned_type='team' AND assigned_to IN (
-                    SELECT team_id FROM team_memberships WHERE member_id = %s
-                ))
-            )
-            GROUP BY work_type, status
-        """, tuple(list(visible_user_ids) + [user_id]))
-        
-        stats = cur.fetchall()
-        
-        # Process statistics
-        for row in stats:
-            wt = row['work_type'] if isinstance(row, dict) else row[0]
-            status = row['status'] if isinstance(row, dict) else row[1]
-            count = int(row['count'] if isinstance(row, dict) else row[2])
-            
-            if wt not in work_type_data:
-                work_type_data[wt] = {
-                    'name': wt,
-                    'total': 0,
-                    'open': 0,
-                    'in_progress': 0,
-                    'closed': 0,
-                    'blocked': 0,
-                    'tasks': []
-                }
-            
-            work_type_data[wt]['total'] += count
-            total_counts['total_tasks'] += count
-            
-            status_lower = status.lower() if status else 'open'
-            if status_lower == 'open':
-                work_type_data[wt]['open'] += count
-                total_counts['open'] += count
-            elif status_lower in ('in progress', 'in-progress', 'review'):
-                work_type_data[wt]['in_progress'] += count
-                total_counts['in_progress'] += count
-            elif status_lower == 'closed':
-                work_type_data[wt]['closed'] += count
-                total_counts['closed'] += count
-            elif status_lower == 'blocked':
-                work_type_data[wt]['blocked'] += count
-                total_counts['blocked'] += count
-        
-        # Group tasks by work type
-        for task in all_tasks:
-            wt = task['work_type'] if isinstance(task, dict) else task[0]
-            
-            if wt not in work_type_data:
-                work_type_data[wt] = {
-                    'name': wt,
-                    'total': 0,
-                    'open': 0,
-                    'in_progress': 0,
-                    'closed': 0,
-                    'blocked': 0,
-                    'tasks': []
-                }
-            
-            work_type_data[wt]['tasks'].append(task)
-    
-    cur.close()
-    
-    return render(
-        request,
-        "core/task_analytics.html",
-        {
-            "work_type_data": work_type_data,
-            "work_types": work_types,
-            "total_counts": total_counts,
-            "page": "task_analytics",
-            "today": datetime.date.today()
-        }
-    )
+        with conn.cursor() as cur:
+            cur.execute(f"""
+                SELECT
+                    t.id,
+                    t.title,
+                    COALESCE(NULLIF(TRIM(t.work_type), ''), 'Task') AS work_type,
+                    COALESCE(NULLIF(TRIM(t.status), ''), 'Open') AS status,
+                    COALESCE(t.priority, 'Normal') AS priority,
+                    COALESCE(
+                        NULLIF(TRIM(CONCAT_WS(' ', m.first_name, m.last_name)), ''),
+                        CONCAT('Team: ', tm.name),
+                        'Unassigned'
+                    ) AS assigned_name,
+                    t.due_date,
+                    t.created_at
+                FROM active_tasks t
+                LEFT JOIN members m ON t.assigned_type = 'member' AND m.id = t.assigned_to
+                LEFT JOIN teams tm ON t.assigned_type = 'team' AND tm.id = t.assigned_to
+                WHERE (
+                    (t.assigned_type = 'member' AND t.assigned_to IN ({placeholders}))
+                    OR (t.assigned_type = 'team' AND t.assigned_to IN (
+                        SELECT team_id FROM team_memberships WHERE member_id = %s
+                    ))
+                )
+                ORDER BY t.created_at DESC, t.id DESC
+            """, (*visible_user_ids, user_id))
+            all_tasks = cur.fetchall()
+
+    tasks = [task for task in all_tasks if task['work_type'] == work_type] if work_type else all_tasks
+    if export_excel:
+        return _export_task_analytics_excel(tasks, work_type)
+
+    type_counts = Counter(task['work_type'] for task in all_tasks)
+    status_counts = Counter(task['status'].lower() for task in all_tasks)
+    total_counts = {
+        "total_tasks": len(all_tasks),
+        "open": status_counts["open"],
+        "in_progress": status_counts["in progress"] + status_counts["in-progress"] + status_counts["review"],
+        "closed": status_counts["closed"],
+        "blocked": status_counts["blocked"],
+    }
+    page_obj = Paginator(tasks, 25).get_page(request.GET.get("page"))
+    return render(request, "core/task_analytics.html", {
+        "page": "task_analytics",
+        "total_counts": total_counts,
+        "work_type_counts": sorted(type_counts.items(), key=lambda item: item[0].casefold()),
+        "selected_work_type": work_type,
+        "page_obj": page_obj,
+    })
 
 
 # ==============================
