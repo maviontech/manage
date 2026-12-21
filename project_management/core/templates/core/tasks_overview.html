@@ -138,6 +138,57 @@
 
   input.overview-filter { padding-right: 10px; }
 
+  .overview-status { width: 145px; position: relative; }
+
+  .overview-status > summary {
+    width: 100%;
+    padding-right: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .overview-status > summary::-webkit-details-marker { display: none; }
+
+  .overview-status-options {
+    position: absolute;
+    top: calc(100% + 4px);
+    inset-inline-start: 0;
+    z-index: 10;
+    width: max-content;
+    min-width: 100%;
+    max-width: min(18rem, calc(100vw - 2rem));
+    max-height: min(18rem, 50vh);
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--tl-border-strong);
+    border-radius: 8px;
+    background: var(--tl-surface);
+    color: var(--tl-text);
+    box-shadow: var(--tl-shadow-md);
+    font-size: 13px;
+  }
+
+  .overview-status-options label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  .overview-status-options label:hover,
+  .overview-status-options label:focus-within { background: var(--tl-surface-hover); }
+
+  .overview-status-options input {
+    margin: 0;
+    accent-color: var(--tl-accent);
+  }
+
   .btn-filter-apply,
   .btn-filter-clear {
     height: 40px;
@@ -304,13 +355,13 @@
     .actions-bar { align-items: stretch; }
     .overview-tools, .overview-filters { width: 100%; justify-content: stretch; }
     .overview-tools { align-items: stretch; flex-direction: column; }
-    .overview-filter { width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); }
+    .overview-filter, .overview-status { width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); }
     .btn-export { justify-content: center; }
   }
   @media (max-width: 380px) {
     .stats-grid { grid-template-columns: 1fr 1fr; }
     .stat-card .value { font-size: 21px; }
-    .overview-filter { width: 100%; flex-basis: 100%; }
+    .overview-filter, .overview-status { width: 100%; flex-basis: 100%; }
   }
 
   /* ===== DARK MODE ===== */
@@ -341,6 +392,7 @@
   [data-theme="dark"] .empty-state { color: var(--theme-text-secondary) !important; }
   [data-theme="dark"] .empty-state h3 { color: var(--theme-text) !important; }
   [data-theme="dark"] .overview-filter,
+  [data-theme="dark"] .overview-status-options,
   [data-theme="dark"] .btn-filter-clear {
     background: var(--theme-surface) !important;
     color: var(--theme-text) !important;
@@ -383,12 +435,22 @@
     <form method="get" class="overview-filters" aria-label="Filter tasks">
       <input type="hidden" name="per_page" value="{{ per_page }}">
       {% if is_personal_view %}<input type="hidden" name="personal" value="true">{% endif %}
-      <select name="status" class="overview-filter" aria-label="Filter by status">
-        <option value="">All Statuses</option>
-        {% for status in filter_options.statuses %}
-          <option value="{{ status }}" {% if selected_filters.status == status %}selected{% endif %}>{{ status }}</option>
-        {% endfor %}
-      </select>
+      <details class="overview-status">
+        <summary class="overview-filter">
+          {% if selected_filters.statuses %}Statuses ({{ selected_filters.statuses|length }}){% else %}All Statuses{% endif %}
+          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </summary>
+        <div class="overview-status-options" role="group" aria-label="Filter by status">
+          {% for status in filter_options.statuses %}
+            <label>
+              <input type="checkbox" name="status" value="{{ status }}"{% if status|lower in selected_filters.statuses %} checked{% endif %}>
+              {{ status }}
+            </label>
+          {% empty %}
+            <span>No statuses available</span>
+          {% endfor %}
+        </div>
+      </details>
       <select name="assigned" class="overview-filter" aria-label="Filter by assignee">
         <option value="">All Assignees</option>
         {% for assignee in filter_options.assignees %}
@@ -405,7 +467,7 @@
       <button type="submit" class="btn-filter-apply">
         <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply
       </button>
-      {% if selected_filters.status or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}
+      {% if selected_filters.statuses or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}
         <a href="{% url 'tasks_overview' %}{% if is_personal_view %}?personal=true{% endif %}" class="btn-filter-clear" title="Clear filters" aria-label="Clear filters">
           <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
         </a>
@@ -476,7 +538,7 @@
       <path d="M9 11H7V9h2v2zm0 4H7v-2h2v2zm4-4h-2V9h2v2zM5 5h14v2H5V5zm2 14h10v-8H7v8z"/>
     </svg>
     <h3>No Tasks Found</h3>
-    <p>{% if selected_filters.status or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}No tasks match the selected filters.{% else %}There are no tasks to display at the moment.{% endif %}</p>
+    <p>{% if selected_filters.statuses or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}No tasks match the selected filters.{% else %}There are no tasks to display at the moment.{% endif %}</p>
   </div>
   {% endif %}
 </div>
@@ -519,6 +581,17 @@
 
 <script>
   (function(){
+    const statusFilter = document.querySelector('.overview-status');
+    document.addEventListener('click', (event) => {
+      if (statusFilter.open && !statusFilter.contains(event.target)) statusFilter.open = false;
+    });
+    statusFilter.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && statusFilter.open) {
+        statusFilter.open = false;
+        statusFilter.querySelector('summary').focus();
+      }
+    });
+
     var table = document.querySelector('.tasks-table');
     if(!table) return;
     var thead = table.tHead || table.querySelector('thead');

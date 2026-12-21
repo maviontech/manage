@@ -5165,6 +5165,53 @@ def export_metric_drilldown_excel(request):
             pass
 
 
+def _tasks_overview_filters(query):
+    """Build the same parameterized filters for the table and Excel export."""
+    statuses = sorted({
+        status.strip().lower() for status in query.getlist('status') if status.strip()
+    })
+    assigned = query.get('assigned', '').strip()
+    project = query.get('project', '').strip()
+    created_date = query.get('created_date', '').strip()
+    clauses = []
+    params = []
+
+    if statuses:
+        placeholders = ', '.join(['%s'] * len(statuses))
+        clauses.append(f" AND LOWER(TRIM(COALESCE(t.status, ''))) IN ({placeholders})")
+        params.extend(statuses)
+
+    assigned_type, _, assigned_id = assigned.partition(':')
+    if assigned_type in ('member', 'team') and assigned_id.isdigit():
+        clauses.append(" AND t.assigned_type = %s AND t.assigned_to = %s")
+        params.extend([assigned_type, assigned_id])
+    else:
+        assigned = ''
+
+    if project.isdigit():
+        clauses.append(" AND t.project_id = %s")
+        params.append(project)
+    else:
+        project = ''
+
+    if created_date:
+        try:
+            datetime.datetime.strptime(created_date, '%Y-%m-%d')
+        except ValueError:
+            created_date = ''
+        else:
+            clauses.append(" AND DATE(t.created_at) = %s")
+            params.append(created_date)
+
+    selected_filters = {
+        'statuses': statuses,
+        'assigned': assigned,
+        'project': project,
+        'created_date': created_date,
+    }
+    return selected_filters, ''.join(clauses), params
+
+
 def tasks_overview_view(request):
     """
     Comprehensive tasks overview page showing:
@@ -5202,48 +5249,8 @@ def tasks_overview_view(request):
             # Admin dashboard: show all visible tasks
             filter_user_ids = get_visible_task_user_ids(conn, member_id)
 
-        # Table filters.  Values are kept separate from the SQL so every user
-        # supplied value is passed through the database driver's parameters.
-        selected_filters = {
-            'status': (request.GET.get('status') or '').strip(),
-            'assigned': (request.GET.get('assigned') or '').strip(),
-            'project': (request.GET.get('project') or '').strip(),
-            'created_date': (request.GET.get('created_date') or '').strip(),
-        }
-        if selected_filters['created_date']:
-            try:
-                datetime.datetime.strptime(selected_filters['created_date'], '%Y-%m-%d')
-            except ValueError:
-                selected_filters['created_date'] = ''
-
+        selected_filters, table_filter_sql, table_filter_params = _tasks_overview_filters(request.GET)
         filter_options = {'statuses': [], 'assignees': [], 'projects': []}
-        table_filter_sql = ''
-        table_filter_params = []
-
-        if selected_filters['status']:
-            table_filter_sql += " AND LOWER(TRIM(COALESCE(t.status, ''))) = LOWER(%s)"
-            table_filter_params.append(selected_filters['status'])
-
-        if ':' in selected_filters['assigned']:
-            assigned_type, assigned_id = selected_filters['assigned'].split(':', 1)
-            if assigned_type in ('member', 'team') and assigned_id.isdigit():
-                table_filter_sql += " AND t.assigned_type = %s AND t.assigned_to = %s"
-                table_filter_params.extend([assigned_type, assigned_id])
-            else:
-                selected_filters['assigned'] = ''
-
-        elif selected_filters['assigned']:
-            selected_filters['assigned'] = ''
-
-        if selected_filters['project'].isdigit():
-            table_filter_sql += " AND t.project_id = %s"
-            table_filter_params.append(selected_filters['project'])
-        elif selected_filters['project']:
-            selected_filters['project'] = ''
-
-        if selected_filters['created_date']:
-            table_filter_sql += " AND DATE(t.created_at) = %s"
-            table_filter_params.append(selected_filters['created_date'])
 
         # Populate choices from the complete visibility scope, not from the
         # already-filtered result set, so users can freely change filters.
@@ -5272,13 +5279,16 @@ def tasks_overview_view(request):
                 tuple(list(filter_user_ids) + [member_id])
             )
             option_rows = cur.fetchall()
-            statuses = {r['status'] for r in option_rows if r.get('status')}
+            statuses = {}
             projects = {
                 str(r['project_id']): r['project_name']
                 for r in option_rows if r.get('project_id') and r.get('project_name')
             }
             assignees = {}
             for r in option_rows:
+                status = (r.get('status') or '').strip()
+                if status:
+                    statuses.setdefault(status.lower(), status)
                 assigned_type = r.get('assigned_type')
                 assigned_to = r.get('assigned_to')
                 if assigned_type not in ('member', 'team') or not assigned_to:
@@ -5291,7 +5301,7 @@ def tasks_overview_view(request):
                     assignees[f'{assigned_type}:{assigned_to}'] = label
 
             filter_options = {
-                'statuses': sorted(statuses, key=str.casefold),
+                'statuses': sorted(statuses.values(), key=str.casefold),
                 'assignees': sorted(
                     ({'value': value, 'label': label} for value, label in assignees.items()),
                     key=lambda item: item['label'].casefold()
@@ -5601,32 +5611,8 @@ def export_tasks_excel(request):
         is_personal_view = request.GET.get('personal', '').lower() == 'true'
         visible_user_ids = [member_id] if is_personal_view else get_visible_task_user_ids(conn, member_id)
 
-        export_filter_sql = ''
-        export_filter_params = []
-        status_filter = (request.GET.get('status') or '').strip()
-        assigned_filter = (request.GET.get('assigned') or '').strip()
-        project_filter = (request.GET.get('project') or '').strip()
-        created_date_filter = (request.GET.get('created_date') or '').strip()
+        _, export_filter_sql, export_filter_params = _tasks_overview_filters(request.GET)
 
-        if status_filter:
-            export_filter_sql += " AND LOWER(TRIM(COALESCE(t.status, ''))) = LOWER(%s)"
-            export_filter_params.append(status_filter)
-        if ':' in assigned_filter:
-            assigned_type, assigned_id = assigned_filter.split(':', 1)
-            if assigned_type in ('member', 'team') and assigned_id.isdigit():
-                export_filter_sql += " AND t.assigned_type = %s AND t.assigned_to = %s"
-                export_filter_params.extend([assigned_type, assigned_id])
-        if project_filter.isdigit():
-            export_filter_sql += " AND t.project_id = %s"
-            export_filter_params.append(project_filter)
-        if created_date_filter:
-            try:
-                datetime.datetime.strptime(created_date_filter, '%Y-%m-%d')
-                export_filter_sql += " AND DATE(t.created_at) = %s"
-                export_filter_params.append(created_date_filter)
-            except ValueError:
-                pass
-        
         wb = Workbook()
         ws = wb.active
         ws.title = "Tasks Overview"
