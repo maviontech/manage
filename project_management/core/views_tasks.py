@@ -814,7 +814,7 @@ def unassigned_tasks_view(request):
         LEFT JOIN members m ON t.created_by = m.id
         WHERE (t.assigned_to IS NULL OR t.assigned_to = '')
           AND t.status NOT IN ('Blocked', 'Closed')
-          AND t.status IN ('Open', 'In Progress', 'Reopen', 'Review', 'Pending', 'New')
+          AND t.status IN ('Open', 'In Progress', 'Reopen', 'Review', 'Feedback', 'Pending', 'New')
         ORDER BY 
             CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END,
             t.due_date ASC,

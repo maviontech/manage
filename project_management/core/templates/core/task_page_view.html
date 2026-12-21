@@ -371,6 +371,7 @@
     .badge[class*="in"] { /* matches 'in progress' substring 'in' */ background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
     .badge[class*="review"] { background: #f5f3ff; color: #6d28d9; border-color: #ede9fe; }
     .badge[class*="blocked"] { background: #fff1f2; color: #b91c1c; border-color: #fecaca; }
+    .badge.badge-feedback { background: var(--tl-warning-bg); color: var(--tl-warning-text); border-color: var(--tl-warning-border); }
 
     /* priority */
     .badge[class*="priority-medium"], .badge-priority-medium { background: linear-gradient(90deg,#fff7ed,#ffedd5); color:#92400e; border-color:#ffedd5; }
@@ -1249,12 +1250,13 @@
                 <div class="card-body">
                     <!-- Change Status Dropdown -->
                     <div class="action-item">
-                        <label><i class="fas fa-sync-alt"></i> Change Status</label>
-                        <select id="statusSelect" class="action-select" onchange="updateStatus(this.value)">
+                        <label for="statusSelect"><i class="fas fa-sync-alt"></i> Change Status</label>
+                        <select id="statusSelect" class="action-select" data-current-status="{{ issue.status|default_if_none:'' }}" onchange="updateStatus(this.value)">
                             <option value="">Select Status</option>
                             <option value="Open" {% if issue.status == 'Open' %}selected{% endif %}>Open</option>
                             <option value="Blocked" {% if issue.status == 'Blocked' %}selected{% endif %}>Blocked</option>
                             <option value="In Progress" {% if issue.status == 'In Progress' %}selected{% endif %}>In Progress</option>
+                            <option value="Feedback" {% if issue.status == 'Feedback' %}selected{% endif %}>Feedback</option>
                             <option value="Finished" {% if issue.status == 'Finished' %}selected{% endif %}>Finished</option>
                             <option value="Closed" {% if issue.status == 'Closed' %}selected{% endif %}>Closed</option>
                             <option value="Reopen" {% if issue.status == 'Reopen' %}selected{% endif %}>Reopen</option>
@@ -1341,38 +1343,39 @@
     const issueId = {{ issue.id }};
     const csrfToken = '{{ csrf_token }}';
     
-    // Update Status Function
-    function updateStatus(newStatus) {
-        if (!newStatus) return;
-        
-        if (confirm(`Change status to "${newStatus}"?`)) {
-            fetch(`/tasks/${issueId}/update-status/`, {
+    async function updateStatus(newStatus) {
+        const select = document.getElementById('statusSelect');
+        const currentStatus = select.dataset.currentStatus;
+        if (!newStatus || newStatus === currentStatus || !confirm('Change status to "' + newStatus + '"?')) {
+            select.value = currentStatus;
+            return;
+        }
+
+        select.disabled = true;
+        try {
+            const response = await fetch("{% url 'update_task_status' issue.id %}", {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRFToken': csrfToken
                 },
                 body: JSON.stringify({ status: newStatus })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    alert('Status updated successfully!');
-                    location.reload();
-                } else {
-                    alert('Error: ' + (data.error || 'Failed to update status'));
-                }
-            })
-            .catch(error => {
-                console.error('Error:', error);
-                alert('An error occurred while updating status');
             });
-        } else {
-            // Reset dropdown to current value
-            document.getElementById('statusSelect').value = '{{ issue.status }}';
+            const data = await response.json();
+            if (response.ok && data.success) {
+                alert('Status updated successfully!');
+                location.reload();
+                return;
+            }
+            alert('Error: ' + (data.error || 'Failed to update status'));
+        } catch (error) {
+            console.error('Error:', error);
+            alert('An error occurred while updating status');
         }
+        select.value = currentStatus;
+        select.disabled = false;
     }
-    
+
     // Update Priority Function
     function updatePriority(newPriority) {
         if (!newPriority) return;

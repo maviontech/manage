@@ -1193,6 +1193,7 @@ function getBoardStatus(status) {
     'reopen': 'Reopen',
     'reopened': 'Reopen',
     'review': 'Reopen',
+    'feedback': 'Reopen',
     'blocked': 'Blocked',
     'closed': 'Closed',
     'completed': 'Closed',
@@ -1247,6 +1248,7 @@ function renderCard(t, resultContainer = null){
       </div>
       <div class="task-title">${escapeHtml(title)}</div>
       ${resultContainer ? `<div class="task-meta">${escapeHtml(taskCode)} · ${escapeHtml(t.status)}</div>` : ''}
+      ${!resultContainer && t.status === 'Feedback' ? '<div class="task-meta">Feedback</div>' : ''}
       <div class="task-meta">
         ${escapeHtml(t.priority || 'Normal')}${t.due_date ? ' • Due ' + escapeHtml(t.due_date) : ''}
       </div>
