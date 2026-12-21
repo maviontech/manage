@@ -138,9 +138,9 @@
 
   input.overview-filter { padding-right: 10px; }
 
-  .overview-status { width: 145px; position: relative; }
+  .overview-multi-filter { width: 145px; position: relative; }
 
-  .overview-status > summary {
+  .overview-multi-filter > summary {
     width: 100%;
     padding-right: 11px;
     display: flex;
@@ -151,9 +151,9 @@
     cursor: pointer;
   }
 
-  .overview-status > summary::-webkit-details-marker { display: none; }
+  .overview-multi-filter > summary::-webkit-details-marker { display: none; }
 
-  .overview-status-options {
+  .overview-multi-options {
     position: absolute;
     top: calc(100% + 4px);
     inset-inline-start: 0;
@@ -162,6 +162,7 @@
     min-width: 100%;
     max-width: min(18rem, calc(100vw - 2rem));
     max-height: min(18rem, 50vh);
+    box-sizing: border-box;
     overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--tl-border-strong);
@@ -172,19 +173,21 @@
     font-size: 13px;
   }
 
-  .overview-status-options label {
+  .overview-multi-options label {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 7px 8px;
     border-radius: 5px;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
 
-  .overview-status-options label:hover,
-  .overview-status-options label:focus-within { background: var(--tl-surface-hover); }
+  .overview-multi-options label:hover,
+  .overview-multi-options label:focus-within { background: var(--tl-surface-hover); }
 
-  .overview-status-options input {
+  .overview-multi-options input {
+    flex: none;
     margin: 0;
     accent-color: var(--tl-accent);
   }
@@ -355,13 +358,14 @@
     .actions-bar { align-items: stretch; }
     .overview-tools, .overview-filters { width: 100%; justify-content: stretch; }
     .overview-tools { align-items: stretch; flex-direction: column; }
-    .overview-filter, .overview-status { width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); }
+    .overview-filter, .overview-multi-filter { width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); }
+    .overview-multi-options { max-width: 100%; }
     .btn-export { justify-content: center; }
   }
   @media (max-width: 380px) {
     .stats-grid { grid-template-columns: 1fr 1fr; }
     .stat-card .value { font-size: 21px; }
-    .overview-filter, .overview-status { width: 100%; flex-basis: 100%; }
+    .overview-filter, .overview-multi-filter { width: 100%; flex-basis: 100%; }
   }
 
   /* ===== DARK MODE ===== */
@@ -392,7 +396,7 @@
   [data-theme="dark"] .empty-state { color: var(--theme-text-secondary) !important; }
   [data-theme="dark"] .empty-state h3 { color: var(--theme-text) !important; }
   [data-theme="dark"] .overview-filter,
-  [data-theme="dark"] .overview-status-options,
+  [data-theme="dark"] .overview-multi-options,
   [data-theme="dark"] .btn-filter-clear {
     background: var(--theme-surface) !important;
     color: var(--theme-text) !important;
@@ -435,12 +439,12 @@
     <form method="get" class="overview-filters" aria-label="Filter tasks">
       <input type="hidden" name="per_page" value="{{ per_page }}">
       {% if is_personal_view %}<input type="hidden" name="personal" value="true">{% endif %}
-      <details class="overview-status">
+      <details class="overview-multi-filter">
         <summary class="overview-filter">
           {% if selected_filters.statuses %}Statuses ({{ selected_filters.statuses|length }}){% else %}All Statuses{% endif %}
           <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
         </summary>
-        <div class="overview-status-options" role="group" aria-label="Filter by status">
+        <div class="overview-multi-options" role="group" aria-label="Filter by status">
           {% for status in filter_options.statuses %}
             <label>
               <input type="checkbox" name="status" value="{{ status }}"{% if status|lower in selected_filters.statuses %} checked{% endif %}>
@@ -451,23 +455,39 @@
           {% endfor %}
         </div>
       </details>
-      <select name="assigned" class="overview-filter" aria-label="Filter by assignee">
-        <option value="">All Assignees</option>
-        {% for assignee in filter_options.assignees %}
-          <option value="{{ assignee.value }}" {% if selected_filters.assigned == assignee.value %}selected{% endif %}>{{ assignee.label }}</option>
-        {% endfor %}
-      </select>
-      <select name="project" class="overview-filter" aria-label="Filter by project">
+      <details class="overview-multi-filter">
+        <summary class="overview-filter">
+          {% if selected_filters.assignees %}Assignees ({{ selected_filters.assignees|length }}){% else %}All Assignees{% endif %}
+          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </summary>
+        <div class="overview-multi-options" role="group" aria-label="Filter by assignee">
+          {% for assignee in filter_options.assignees %}
+            <label>
+              <input type="checkbox" name="assigned" value="{{ assignee.value }}"{% if assignee.value in selected_filters.assignees %} checked{% endif %}>
+              {{ assignee.label }}
+            </label>
+          {% empty %}
+            <span>No assignees available</span>
+          {% endfor %}
+        </div>
+      </details>
+      <select id="overview-project" name="project" class="overview-filter" aria-label="Filter by project">
         <option value="">All Projects</option>
         {% for project in filter_options.projects %}
           <option value="{{ project.id }}" {% if selected_filters.project == project.id %}selected{% endif %}>{{ project.name }}</option>
+        {% endfor %}
+      </select>
+      <select id="overview-subproject" name="subproject" class="overview-filter" aria-label="Filter by subproject"{% if not selected_filters.project %} hidden{% endif %}{% if not project_subprojects %} disabled{% endif %}>
+        <option value="">{% if project_subprojects %}All Subprojects{% else %}No subprojects{% endif %}</option>
+        {% for subproject in project_subprojects %}
+          <option value="{{ subproject.id }}"{% if subproject.id == selected_filters.subproject %} selected{% endif %}>{{ subproject.name }}</option>
         {% endfor %}
       </select>
       <input type="date" name="created_date" value="{{ selected_filters.created_date }}" class="overview-filter" aria-label="Filter by created date" title="Created date">
       <button type="submit" class="btn-filter-apply">
         <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply
       </button>
-      {% if selected_filters.statuses or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}
+      {% if selected_filters.statuses or selected_filters.assignees or selected_filters.project or selected_filters.subproject or selected_filters.created_date %}
         <a href="{% url 'tasks_overview' %}{% if is_personal_view %}?personal=true{% endif %}" class="btn-filter-clear" title="Clear filters" aria-label="Clear filters">
           <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
         </a>
@@ -538,7 +558,7 @@
       <path d="M9 11H7V9h2v2zm0 4H7v-2h2v2zm4-4h-2V9h2v2zM5 5h14v2H5V5zm2 14h10v-8H7v8z"/>
     </svg>
     <h3>No Tasks Found</h3>
-    <p>{% if selected_filters.statuses or selected_filters.assigned or selected_filters.project or selected_filters.created_date %}No tasks match the selected filters.{% else %}There are no tasks to display at the moment.{% endif %}</p>
+    <p>{% if selected_filters.statuses or selected_filters.assignees or selected_filters.project or selected_filters.subproject or selected_filters.created_date %}No tasks match the selected filters.{% else %}There are no tasks to display at the moment.{% endif %}</p>
   </div>
   {% endif %}
 </div>
@@ -579,17 +599,35 @@
   </div>
 </nav>
 
+{{ subprojects_by_project|json_script:"overview-subprojects-data" }}
 <script>
   (function(){
-    const statusFilter = document.querySelector('.overview-status');
+    const multiFilters = document.querySelectorAll('.overview-multi-filter');
     document.addEventListener('click', (event) => {
-      if (statusFilter.open && !statusFilter.contains(event.target)) statusFilter.open = false;
-    });
-    statusFilter.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && statusFilter.open) {
-        statusFilter.open = false;
-        statusFilter.querySelector('summary').focus();
+      for (const filter of multiFilters) {
+        if (filter.open && !filter.contains(event.target)) filter.open = false;
       }
+    });
+    for (const filter of multiFilters) {
+      filter.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && filter.open) {
+          filter.open = false;
+          filter.querySelector('summary').focus();
+        }
+      });
+    }
+
+    const project = document.getElementById('overview-project');
+    const subproject = document.getElementById('overview-subproject');
+    const subprojectsByProject = JSON.parse(document.getElementById('overview-subprojects-data').textContent);
+    project.addEventListener('change', () => {
+      const options = subprojectsByProject[project.value] || [];
+      subproject.replaceChildren(
+        new Option(options.length ? 'All Subprojects' : 'No subprojects', ''),
+        ...options.map(item => new Option(item.name, item.id))
+      );
+      subproject.hidden = !project.value;
+      subproject.disabled = !options.length;
     });
 
     var table = document.querySelector('.tasks-table');

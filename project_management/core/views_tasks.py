@@ -5227,8 +5227,13 @@ def _tasks_overview_filters(query):
     statuses = sorted({
         status.strip().lower() for status in query.getlist('status') if status.strip()
     })
-    assigned = query.get('assigned', '').strip()
+    assigned_ids_by_type = {'member': set(), 'team': set()}
+    for value in query.getlist('assigned'):
+        match = re.fullmatch(r'(member|team):([0-9]+)', value.strip())
+        if match:
+            assigned_ids_by_type[match[1]].add(match[2].lstrip('0') or '0')
     project = query.get('project', '').strip()
+    subproject = query.get('subproject', '').strip()
     created_date = query.get('created_date', '').strip()
     clauses = []
     params = []
@@ -5238,18 +5243,38 @@ def _tasks_overview_filters(query):
         clauses.append(f" AND LOWER(TRIM(COALESCE(t.status, ''))) IN ({placeholders})")
         params.extend(statuses)
 
-    assigned_type, _, assigned_id = assigned.partition(':')
-    if assigned_type in ('member', 'team') and assigned_id.isdigit():
-        clauses.append(" AND t.assigned_type = %s AND t.assigned_to = %s")
-        params.extend([assigned_type, assigned_id])
-    else:
-        assigned = ''
+    assignees = []
+    assignee_clauses = []
+    for assigned_type, assigned_ids in assigned_ids_by_type.items():
+        if not assigned_ids:
+            continue
+        ids = sorted(assigned_ids)
+        placeholders = ', '.join(['%s'] * len(ids))
+        assignee_clauses.append(f"(t.assigned_type = %s AND t.assigned_to IN ({placeholders}))")
+        params.extend([assigned_type, *ids])
+        assignees.extend(f'{assigned_type}:{assigned_id}' for assigned_id in ids)
+    if assignee_clauses:
+        clauses.append(" AND (" + " OR ".join(assignee_clauses) + ")")
 
-    if project.isdigit():
+    if project.isascii() and project.isdigit():
+        project = project.lstrip('0') or '0'
         clauses.append(" AND t.project_id = %s")
         params.append(project)
     else:
         project = ''
+
+    if project and subproject.isascii() and subproject.isdigit():
+        subproject = subproject.lstrip('0') or '0'
+        clauses.append("""
+            AND t.subproject_id = %s
+            AND EXISTS (
+                SELECT 1 FROM subprojects sp
+                WHERE sp.id = t.subproject_id AND sp.project_id = t.project_id
+            )
+        """)
+        params.append(subproject)
+    else:
+        subproject = ''
 
     if created_date:
         try:
@@ -5262,8 +5287,9 @@ def _tasks_overview_filters(query):
 
     selected_filters = {
         'statuses': statuses,
-        'assigned': assigned,
+        'assignees': assignees,
         'project': project,
+        'subproject': subproject,
         'created_date': created_date,
     }
     return selected_filters, ''.join(clauses), params
@@ -5308,6 +5334,7 @@ def tasks_overview_view(request):
 
         selected_filters, table_filter_sql, table_filter_params = _tasks_overview_filters(request.GET)
         filter_options = {'statuses': [], 'assignees': [], 'projects': []}
+        subprojects_by_project = {}
 
         # Populate choices from the complete visibility scope, not from the
         # already-filtered result set, so users can freely change filters.
@@ -5341,6 +5368,19 @@ def tasks_overview_view(request):
                 str(r['project_id']): r['project_name']
                 for r in option_rows if r.get('project_id') and r.get('project_name')
             }
+            if projects:
+                project_placeholders = ','.join(['%s'] * len(projects))
+                cur.execute(f"""
+                    SELECT id, project_id, name FROM subprojects
+                    WHERE project_id IN ({project_placeholders})
+                    ORDER BY name, id
+                """, tuple(projects))
+                for row in cur.fetchall():
+                    subprojects_by_project.setdefault(str(row['project_id']), []).append({
+                        'id': str(row['id']),
+                        'name': row['name'],
+                    })
+
             assignees = {}
             for r in option_rows:
                 status = (r.get('status') or '').strip()
@@ -5543,6 +5583,8 @@ def tasks_overview_view(request):
             'page_numbers': paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1),
             'selected_filters': selected_filters,
             'filter_options': filter_options,
+            'subprojects_by_project': subprojects_by_project,
+            'project_subprojects': subprojects_by_project.get(selected_filters['project'], []),
             'is_personal_view': is_personal_view,
         }
         
