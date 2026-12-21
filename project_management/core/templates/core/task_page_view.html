@@ -508,6 +508,7 @@
     .description-actions { display:flex; gap:8px; align-items:center; }
     .desc-action-btn { background:transparent; border:1px solid #e6eefb; padding:8px 10px; border-radius:8px; cursor:pointer; color:#2563eb; font-weight:700; display:inline-flex; gap:8px; align-items:center; }
     .desc-action-btn:hover { background:#f8fafc; transform:translateY(-2px); }
+    .desc-edit-btn { font-size:13px; line-height:16px; white-space:nowrap; }
 
     .description-content { padding: 20px; color:#0f172a; font-size:15px; line-height:1.7; max-height: none; overflow: visible; }
     .description-content.collapsed { max-height: 160px; overflow: hidden; }
@@ -946,10 +947,8 @@
                         </div>
                     </div>
                     <div class="description-actions">
+                        <a href="{% url 'edit_task' issue.id %}" class="desc-action-btn desc-edit-btn" title="Edit task"><i class="fas fa-edit" aria-hidden="true"></i> Edit</a>
                         <button class="desc-action-btn" id="btnCopyDesc" title="Copy description"><i class="fas fa-copy"></i> Copy</button>
-                        {% if user_ldap == issue.reporter_ldap or user_role == 'ADMIN' %}
-                        <a href="{% url 'edit_task' issue.id %}" class="desc-action-btn" title="Edit description"><i class="fas fa-edit"></i> Edit</a>
-                        {% endif %}
                         <button class="desc-action-btn" id="btnToggleDesc" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button>
                     </div>
                 </div>
