@@ -15,6 +15,12 @@
   .tl-editor-grid { display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 20px; align-items: start; }
   .tl-prop { display: flex; flex-direction: column; gap: 6px; }
   .tl-prop + .tl-prop { margin-top: 2px; }
+  .tl-prop .errorlist {
+    color: var(--tl-danger-solid);
+    margin: 0;
+    padding-left: 1rem;
+    font-size: 12px;
+  }
   .tl-side { position: sticky; top: 82px; }
   .tl-crumb a { color: var(--tl-text-muted); }
   .tl-crumb a:hover { color: var(--tl-accent); }
@@ -172,8 +178,18 @@
 
           <div class="tl-prop">
             <label class="tl-label" for="f-due">Due date</label>
-            <input id="f-due" type="date" name="due_date" value="{{ task.due_date|date:'Y-m-d' }}" class="tl-input">
+            <input id="f-due" type="date" name="due_date" value="{{ task.due_date|date:'Y-m-d'|default:task.due_date|default_if_none:'' }}" class="tl-input">
           </div>
+
+          {% if properties_form %}
+            {% for field in properties_form %}
+              <div class="tl-prop">
+                <label class="tl-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% endfor %}
+          {% endif %}
 
           <div style="border-top:1px solid var(--tl-border);padding-top:14px;display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--tl-text-muted);">
@@ -190,5 +206,30 @@
     </div>
   </form>
 </div>
+{% if properties_form %}
+  {{ properties_form.subprojects|json_script:"task-edit-subprojects" }}
+  <script>
+    (() => {
+      const project = document.getElementById('id_project_id');
+      const subproject = document.getElementById('id_subproject_id');
+      const subprojects = JSON.parse(document.getElementById('task-edit-subprojects').textContent);
+      const initialProject = project.value;
+      const initialSubproject = subproject.value;
+      const initialOptions = Array.from(subproject.options);
+      project.addEventListener('change', () => {
+        if (project.value === initialProject) {
+          subproject.replaceChildren(...initialOptions);
+          subproject.value = initialSubproject;
+          return;
+        }
+        const options = subprojects
+          .filter(item => String(item.project_id) === project.value)
+          .map(item => new Option(item.name, item.id));
+        subproject.replaceChildren(new Option('No subproject', ''), ...options);
+        subproject.value = '';
+      });
+    })();
+  </script>
+{% endif %}
 <script src="{% static 'core/js/rte.js' %}"></script>
 {% endblock %}

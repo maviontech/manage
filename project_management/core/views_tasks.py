@@ -1,5 +1,5 @@
 
-import csv, io, datetime, os
+import csv, io, datetime, logging, os
 import re
 from html.parser import HTMLParser
 from django.shortcuts import render, redirect
@@ -15,6 +15,7 @@ from django.core.files.storage import default_storage
 # helper: get connection for current tenant
 from .db_helpers import get_tenant_conn, get_visible_task_user_ids, get_tenant_work_types, resolve_tenant_key_from_request, ensure_task_archive_schema
 from .task_dates import task_date_assignments, task_date_insert_values
+from .forms import TaskPropertiesForm
 from .notifications import NotificationManager
 from .rbac import require_permission, has_permission
 import json
@@ -2535,15 +2536,89 @@ def task_detail_view(request, task_id):
         return render(request, "core/404.html", status=404)
 
     return render(request, "core/task_detail.html", {"task": task, "timer_history": timer_history})
+def _task_property_edit_scope(cur, member_id):
+    """Read Admin and Tester roles from the tenant's role assignments."""
+    if not member_id:
+        return set()
+
+    try:
+        cur.execute("""
+            SELECT NULL AS project_id
+            FROM tenant_role_assignments tra
+            JOIN roles r ON r.id = tra.role_id
+            WHERE tra.member_id = %s AND LOWER(TRIM(r.name)) IN ('admin', 'tester')
+            UNION
+            SELECT pra.project_id
+            FROM project_role_assignments pra
+            JOIN roles r ON r.id = pra.role_id
+            WHERE pra.member_id = %s AND LOWER(TRIM(r.name)) IN ('admin', 'tester')
+        """, (member_id, member_id))
+        return {row['project_id'] if isinstance(row, dict) else row[0] for row in cur.fetchall()}
+    except Exception:
+        logging.getLogger(__name__).exception("Could not load task property editing roles")
+        return set()
+
+
+def _task_properties_form(cur, task, project_scope, data=None):
+    tenant_wide = None in project_scope
+
+    cur.execute("SELECT id, name FROM projects ORDER BY name")
+    projects = [project for project in cur.fetchall() if tenant_wide or project['id'] in project_scope]
+    project_ids = {project['id'] for project in projects}
+    cur.execute("SELECT id, project_id, name FROM subprojects ORDER BY name")
+    subprojects = [subproject for subproject in cur.fetchall() if subproject['project_id'] in project_ids]
+    cur.execute("SELECT id, first_name, last_name, email FROM members ORDER BY first_name, last_name")
+    members = cur.fetchall()
+    cur.execute("SELECT id, name FROM teams ORDER BY name")
+    teams = cur.fetchall()
+
+    return TaskPropertiesForm(
+        task=task, projects=projects, subprojects=subprojects, members=members, teams=teams,
+        tenant_wide=tenant_wide, data=data,
+    )
+
+
+def _render_edit_task(request, task, properties_form, status=200):
+    task['description'] = task['description'] or ''
+    if task['work_type'] in ('Bug', 'Defect'):
+        task.update(split_bug_description(task['description']))
+    return render(request, "core/edit_task.html", {
+        "task": task,
+        "properties_form": properties_form,
+    }, status=status)
+
+
 def edit_task_view(request, task_id):
     if not request.session.get('user'):
         return redirect('login_password')
 
     conn = get_tenant_conn(request)
     cur = conn.cursor()
+    cur.execute("""
+        SELECT id, title, description, status, priority, severity, due_date, created_at,
+               created_by, work_type, project_id, subproject_id, assigned_type, assigned_to
+        FROM active_tasks WHERE id = %s
+    """, (task_id,))
+    task = cur.fetchone()
+    if not task:
+        cur.close()
+        return render(request, "core/404.html", status=404)
+    if not isinstance(task, dict):
+        task = dict(zip((column[0] for column in cur.description), task))
 
-    if request.method == "POST":
-        data = request.POST
+    data = request.POST if request.method == "POST" else None
+    properties_submitted = data is not None and any(name in data for name in TaskPropertiesForm.base_fields)
+    properties_form = None
+    if data is None or properties_submitted:
+        member_id = request.session.get('member_id') or request.session.get('user_id')
+        project_scope = _task_property_edit_scope(cur, member_id)
+        if None in project_scope or task['project_id'] in project_scope:
+            properties_form = _task_properties_form(cur, task, project_scope, data)
+        elif properties_submitted:
+            cur.close()
+            return HttpResponseForbidden("Only Admins and Testers can edit these task properties.")
+
+    if data is not None:
         title = data.get("title")
         description = data.get("description")
         steps_to_reproduce = data.get("steps_to_reproduce")
@@ -2560,12 +2635,7 @@ def edit_task_view(request, task_id):
         else:
             closure_date=None
 
-        # Fetch existing meta before update so we can log and notify
-        cur.execute("SELECT id, title, description, status, priority, due_date, created_by, assigned_to, assigned_type, work_type FROM active_tasks WHERE id=%s LIMIT 1", (task_id,))
-        _existing = cur.fetchone()
-
-        existing_work_type = _existing.get('work_type') if isinstance(_existing, dict) else None
-        if existing_work_type in ('Bug', 'Defect'):
+        if task['work_type'] in ('Bug', 'Defect'):
             description = combine_bug_description(
                 description,
                 steps_to_reproduce,
@@ -2573,20 +2643,39 @@ def edit_task_view(request, task_id):
                 actual_behavior,
             )
 
-        # Perform update
+        if properties_form is not None and not properties_form.is_valid():
+            cur.close()
+            task.update(title=title, description=description, due_date=due_date,
+                        priority=priority, status=status, severity=severity)
+            return _render_edit_task(request, task, properties_form, status=400)
+
+        property_updates = properties_form.updates() if properties_form is not None else {}
+        set_properties = "".join(f", {column}=%s" for column in property_updates)
+        where = "id=%s"
+        where_params = [task_id]
+        if property_updates:
+            # Ensure a concurrent move cannot change the authorized source project.
+            where += " AND project_id <=> %s"
+            where_params.append(task['project_id'])
+
         cur.execute(
             f"""UPDATE active_tasks
-               SET {task_date_assignments(status)}, title=%s, description=%s, status=%s, priority=%s, severity=%s, due_date=%s, closure_date=%s, updated_at=NOW()
-               WHERE id=%s""",
-            (title, description, status, priority, severity, due_date, closure_date, task_id),
+               SET {task_date_assignments(status)}, title=%s, description=%s, status=%s, priority=%s,
+                   severity=%s, due_date=%s, closure_date=%s, updated_at=NOW(){set_properties}
+               WHERE {where}""",
+            (title, description, status, priority, severity, due_date, closure_date,
+             *property_updates.values(), *where_params),
         )
+        if property_updates and not cur.rowcount:
+            cur.close()
+            return HttpResponse("This task changed while you were editing. Reload the task and try again.", status=409)
 
         # Log changes to activity_log for timeline
         try:
             performed_by = request.session.get('user_id') or request.session.get('member_id')
-            if _existing:
+            if task:
                 # Compare and log status change
-                old_status = _existing.get('status') if isinstance(_existing, dict) else None
+                old_status = task.get('status') if isinstance(task, dict) else None
                 if old_status != status:
                     cur.execute(
                         "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, timestamp) VALUES (%s,%s,%s,%s,NOW())",
@@ -2594,7 +2683,7 @@ def edit_task_view(request, task_id):
                     )
 
                 # Compare and log priority change
-                old_priority = _existing.get('priority') if isinstance(_existing, dict) else None
+                old_priority = task.get('priority') if isinstance(task, dict) else None
                 if old_priority != priority:
                     cur.execute(
                         "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, timestamp) VALUES (%s,%s,%s,%s,NOW())",
@@ -2602,7 +2691,7 @@ def edit_task_view(request, task_id):
                     )
 
                 # Title change
-                old_title = _existing.get('title') if isinstance(_existing, dict) else None
+                old_title = task.get('title') if isinstance(task, dict) else None
                 if old_title != title:
                     cur.execute(
                         "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, timestamp) VALUES (%s,%s,%s,%s,NOW())",
@@ -2610,11 +2699,19 @@ def edit_task_view(request, task_id):
                     )
 
                 # Description change
-                old_desc = _existing.get('description') if isinstance(_existing, dict) else None
+                old_desc = task.get('description') if isinstance(task, dict) else None
                 if (old_desc or '') != (description or ''):
                     cur.execute(
                         "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, timestamp) VALUES (%s,%s,%s,%s,NOW())",
                         ("task", task_id, f"Updated description", performed_by),
+                    )
+
+                if property_updates:
+                    labels = {"project_id": "project", "subproject_id": "subproject", "assigned_to": "assignee"}
+                    changed = [labels[name] for name in labels if name in properties_form.changed_data]
+                    cur.execute(
+                        "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, timestamp) VALUES (%s,%s,%s,%s,NOW())",
+                        ("task", task_id, f"Updated {', '.join(changed)}", performed_by),
                     )
         except Exception:
             pass
@@ -2626,11 +2723,11 @@ def edit_task_view(request, task_id):
         try:
             finished_states = ('Finished', 'Completed')
             cur_user = request.session.get('user_id') or request.session.get('member_id')
-            if status in finished_states and _existing:
-                assigned_type = _existing.get('assigned_type') if isinstance(_existing, dict) else None
-                assigned_to = _existing.get('assigned_to') if isinstance(_existing, dict) else None
-                creator_id = _existing.get('created_by') if isinstance(_existing, dict) else None
-                task_title = _existing.get('title') if isinstance(_existing, dict) else None
+            if status in finished_states and task:
+                assigned_type = task.get('assigned_type') if isinstance(task, dict) else None
+                assigned_to = task.get('assigned_to') if isinstance(task, dict) else None
+                creator_id = task.get('created_by') if isinstance(task, dict) else None
+                task_title = task.get('title') if isinstance(task, dict) else None
                 if assigned_type == 'member' and assigned_to and cur_user and int(assigned_to) == int(cur_user):
                     if creator_id and int(creator_id) != int(cur_user):
                         tenant_key = request.session.get('tenant_id') or resolve_tenant_key_from_request(request)
@@ -2656,29 +2753,9 @@ def edit_task_view(request, task_id):
             return render(request, "core/404.html", status=404)
         return redirect("my_tasks")
 
-    # GET
-    cur.execute("SELECT id, title, description, status, priority, severity, due_date, created_at, work_type FROM active_tasks WHERE id=%s", (task_id,))
-    row = cur.fetchone()
-    if not row:
-        cur.close()
-        return render(request, "core/404.html", status=404)
-
-    # Ensure row is a dict for template compatibility and description is not None
-    if isinstance(row, dict):
-        task = row
-    else:
-        cols = [desc[0] for desc in cur.description]
-        task = dict(zip(cols, row))
     cur.close()
+    return _render_edit_task(request, task, properties_form)
 
-    # Fix: If description is None, set to empty string
-    if task.get('description') is None:
-        task['description'] = ''
-
-    if task.get('work_type') in ('Bug', 'Defect'):
-        task.update(split_bug_description(task['description']))
-
-    return render(request, "core/edit_task.html", {"task": task})
 
 @require_POST
 @require_permission('tasks.delete')
