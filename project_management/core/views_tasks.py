@@ -413,7 +413,7 @@ def my_tasks_view(request):
                 base_sql += " AND t.assigned_type = 'member' AND t.assigned_to = %s"
                 params.append(sel_assignee)
 
-        base_sql += "\n               ORDER BY FIELD(t.status,'Open','In Progress','Reopen','Review','Blocked','Closed'),\n                        t.due_date IS NULL, t.due_date ASC"
+        base_sql += "\n               ORDER BY t.created_at DESC, t.id DESC"
 
         cur.execute(base_sql, tuple(params))
         tasks = cur.fetchall()
