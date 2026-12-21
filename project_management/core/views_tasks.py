@@ -2563,7 +2563,7 @@ def _task_properties_form(cur, task, project_scope, data=None):
     tenant_wide = None in project_scope
 
     cur.execute("SELECT id, name FROM projects ORDER BY name")
-    projects = [project for project in cur.fetchall() if tenant_wide or project['id'] in project_scope]
+    projects = cur.fetchall()
     project_ids = {project['id'] for project in projects}
     cur.execute("SELECT id, project_id, name FROM subprojects ORDER BY name")
     subprojects = [subproject for subproject in cur.fetchall() if subproject['project_id'] in project_ids]
