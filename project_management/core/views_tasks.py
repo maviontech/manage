@@ -5234,7 +5234,6 @@ def _tasks_overview_filters(query):
             assigned_ids_by_type[match[1]].add(match[2].lstrip('0') or '0')
     project = query.get('project', '').strip()
     subproject = query.get('subproject', '').strip()
-    created_date = query.get('created_date', '').strip()
     clauses = []
     params = []
 
@@ -5276,21 +5275,26 @@ def _tasks_overview_filters(query):
     else:
         subproject = ''
 
-    if created_date:
-        try:
-            datetime.datetime.strptime(created_date, '%Y-%m-%d')
-        except ValueError:
-            created_date = ''
-        else:
-            clauses.append(" AND DATE(t.created_at) = %s")
-            params.append(created_date)
+    legacy_date = query.get('created_date', '') if 'created_from' not in query and 'created_to' not in query else ''
+    created_dates = {}
+    for field, comparison in (('created_from', '>='), ('created_to', '<=')):
+        value = query.get(field, legacy_date).strip()
+        if value:
+            try:
+                value = datetime.datetime.strptime(value, '%Y-%m-%d').date().isoformat()
+            except ValueError:
+                value = ''
+            else:
+                clauses.append(f" AND DATE(t.created_at) {comparison} %s")
+                params.append(value)
+        created_dates[field] = value
 
     selected_filters = {
         'statuses': statuses,
         'assignees': assignees,
         'project': project,
         'subproject': subproject,
-        'created_date': created_date,
+        **created_dates,
     }
     return selected_filters, ''.join(clauses), params
 
@@ -5582,6 +5586,7 @@ def tasks_overview_view(request):
             'page_size_query': [(key, value) for key, values in pagination_query.lists() if key != 'per_page' for value in values],
             'page_numbers': paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1),
             'selected_filters': selected_filters,
+            'has_filters': any(selected_filters.values()),
             'filter_options': filter_options,
             'subprojects_by_project': subprojects_by_project,
             'project_subprojects': subprojects_by_project.get(selected_filters['project'], []),

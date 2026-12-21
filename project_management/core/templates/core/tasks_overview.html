@@ -131,12 +131,36 @@
     outline: none;
   }
 
-  .overview-filter:focus {
+  .overview-filter:focus,
+  .overview-date-field:focus-within {
     border-color: var(--tl-accent);
     box-shadow: 0 0 0 3px var(--tl-accent-soft, rgba(37, 99, 235, .12));
   }
 
-  input.overview-filter { padding-right: 10px; }
+  .overview-date-range { display: flex; gap: 8px; }
+
+  .overview-date-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 160px;
+    padding: 0 8px 0 10px;
+  }
+
+  .overview-date-field span { color: var(--tl-text-muted); font-size: 12px; }
+
+  .overview-date-field input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  [data-theme="dark"] .overview-date-field input { color-scheme: dark; }
 
   .overview-multi-filter { width: 145px; position: relative; }
 
@@ -360,6 +384,8 @@
     .overview-tools, .overview-filters { width: 100%; justify-content: stretch; }
     .overview-tools { align-items: stretch; flex-direction: column; }
     .overview-filter, .overview-multi-filter { width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); }
+    .overview-date-range { flex: 1 1 100%; }
+    .overview-date-field { flex: 1 1 0; min-width: 0; }
     .overview-multi-options { max-width: 100%; }
     .btn-export { justify-content: center; }
   }
@@ -484,11 +510,20 @@
           <option value="{{ subproject.id }}"{% if subproject.id == selected_filters.subproject %} selected{% endif %}>{{ subproject.name }}</option>
         {% endfor %}
       </select>
-      <input type="date" name="created_date" value="{{ selected_filters.created_date }}" class="overview-filter" aria-label="Filter by created date" title="Created date">
+      <div class="overview-date-range" role="group" aria-label="Created date range">
+        <label class="overview-filter overview-date-field">
+          <span>From</span>
+          <input type="date" id="overview-created-from" name="created_from" value="{{ selected_filters.created_from }}" aria-label="Created from" title="Created from">
+        </label>
+        <label class="overview-filter overview-date-field">
+          <span>To</span>
+          <input type="date" id="overview-created-to" name="created_to" value="{{ selected_filters.created_to }}" aria-label="Created to" title="Created to"{% if selected_filters.created_from %} min="{{ selected_filters.created_from }}"{% endif %}>
+        </label>
+      </div>
       <button type="submit" class="btn-filter-apply">
         <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply
       </button>
-      {% if selected_filters.statuses or selected_filters.assignees or selected_filters.project or selected_filters.subproject or selected_filters.created_date %}
+      {% if has_filters %}
         <a href="{% url 'tasks_overview' %}{% if is_personal_view %}?personal=true{% endif %}" class="btn-filter-clear" title="Clear filters" aria-label="Clear filters">
           <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
         </a>
@@ -559,7 +594,15 @@
       <path d="M9 11H7V9h2v2zm0 4H7v-2h2v2zm4-4h-2V9h2v2zM5 5h14v2H5V5zm2 14h10v-8H7v8z"/>
     </svg>
     <h3>No Tasks Found</h3>
-    <p>{% if selected_filters.statuses or selected_filters.assignees or selected_filters.project or selected_filters.subproject or selected_filters.created_date %}No tasks match the selected filters.{% else %}There are no tasks to display at the moment.{% endif %}</p>
+    <p>
+      {% if selected_filters.created_from and selected_filters.created_to and selected_filters.created_from > selected_filters.created_to %}
+        Choose a To date on or after the From date.
+      {% elif has_filters %}
+        No tasks match the selected filters.
+      {% else %}
+        There are no tasks to display at the moment.
+      {% endif %}
+    </p>
   </div>
   {% endif %}
 </div>
@@ -630,6 +673,12 @@
       subproject.hidden = !project.value;
       subproject.disabled = !options.length;
     });
+
+    const createdFrom = document.getElementById('overview-created-from');
+    const createdTo = document.getElementById('overview-created-to');
+    const updateDateLimit = () => { createdTo.min = createdFrom.value; };
+    createdFrom.addEventListener('input', updateDateLimit);
+    updateDateLimit();
 
     var table = document.querySelector('.tasks-table');
     if(!table) return;
