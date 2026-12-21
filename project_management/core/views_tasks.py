@@ -5303,9 +5303,10 @@ def tasks_overview_view(request):
     """
     Comprehensive tasks overview page showing:
     - Total tasks assigned
-    - Active projects
-    - Tasks completed
-    - Tasks ending soon
+    - Closed tasks
+    - Finished tasks
+    - Overdue tasks
+    - Open and reopened tasks
     - Complete list of all tasks
     
     Query Parameters:
@@ -5413,80 +5414,35 @@ def tasks_overview_view(request):
                 ),
             }
         
-        # Total tasks assigned
-        total_tasks = 0
+        summary_counts = dict(
+            total_tasks=0, tasks_closed=0, tasks_finished=0, tasks_overdue=0,
+            tasks_open=0, tasks_reopened=0,
+        )
         if filter_user_ids:
             placeholders = ','.join(['%s'] * len(filter_user_ids))
-            cur.execute(
-                f"""SELECT COUNT(*) AS c FROM active_tasks WHERE (
-                    (assigned_type='member' AND assigned_to IN ({placeholders}))
-                    OR
-                    (assigned_type='team' AND assigned_to IN (
-                        SELECT team_id FROM team_memberships WHERE member_id = %s
-                    ))
-                )""",
-                tuple(list(filter_user_ids) + [member_id])
-            )
-            row = cur.fetchone()
-            total_tasks = int(row['c']) if row else 0
-        
-        # Active projects
-        if is_personal_view:
-            # For personal view, only count projects with tasks assigned to this user OR their teams
-            cur.execute("""
-                SELECT COUNT(DISTINCT p.id) AS c
-                FROM projects p
-                INNER JOIN active_tasks t ON t.project_id = p.id
-                WHERE p.status = 'Active' 
-                AND (
-                    (t.assigned_type = 'member' AND t.assigned_to = %s)
-                    OR
-                    (t.assigned_type = 'team' AND t.assigned_to IN (
+            status_sql = "LOWER(TRIM(COALESCE(t.status, '')))"
+            cur.execute(f"""
+                SELECT
+                    COUNT(*) AS total_tasks,
+                    COUNT(CASE WHEN {status_sql} = 'closed' THEN 1 END) AS tasks_closed,
+                    COUNT(CASE WHEN {status_sql} = 'finished' THEN 1 END) AS tasks_finished,
+                    COUNT(CASE
+                        WHEN t.due_date < CURDATE()
+                         AND {status_sql} NOT IN ('closed', 'completed', 'finished', 'done')
+                        THEN 1
+                    END) AS tasks_overdue,
+                    COUNT(CASE WHEN {status_sql} IN ('open', 'new') THEN 1 END) AS tasks_open,
+                    COUNT(CASE WHEN {status_sql} IN ('reopen', 'reopened', 're-opened') THEN 1 END) AS tasks_reopened
+                FROM active_tasks t
+                WHERE (
+                    (t.assigned_type = 'member' AND t.assigned_to IN ({placeholders}))
+                    OR (t.assigned_type = 'team' AND t.assigned_to IN (
                         SELECT team_id FROM team_memberships WHERE member_id = %s
                     ))
                 )
-            """, (member_id, member_id))
-        else:
-            # For admin view, count all active projects
-            cur.execute("SELECT COUNT(*) AS c FROM projects WHERE status = 'Active'")
-        row = cur.fetchone()
-        active_projects = int(row['c']) if row else 0
-        
-        # Tasks completed
-        tasks_completed = 0
-        if filter_user_ids:
-            placeholders = ','.join(['%s'] * len(filter_user_ids))
-            cur.execute(
-                f"""SELECT COUNT(*) AS c FROM active_tasks WHERE (
-                    (assigned_type='member' AND assigned_to IN ({placeholders}))
-                    OR
-                    (assigned_type='team' AND assigned_to IN (
-                        SELECT team_id FROM team_memberships WHERE member_id = %s
-                    ))
-                ) AND status IN ('Completed', 'Closed')""",
-                tuple(list(filter_user_ids) + [member_id])
-            )
-            row = cur.fetchone()
-            tasks_completed = int(row['c']) if row else 0
-        
-        # Tasks ending soon (within 7 days)
-        tasks_ending_soon = 0
-        if filter_user_ids:
-            placeholders = ','.join(['%s'] * len(filter_user_ids))
-            cur.execute(
-                f"""
-                SELECT COUNT(*) AS c FROM active_tasks
-                WHERE assigned_type='member' 
-                AND assigned_to IN ({placeholders})
-                AND due_date IS NOT NULL
-                AND due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)
-                AND status NOT IN ('Completed', 'Closed')
-                """,
-                tuple(filter_user_ids)
-            )
-            row = cur.fetchone()
-            tasks_ending_soon = int(row['c']) if row else 0
-        
+            """, (*filter_user_ids, member_id))
+            summary_counts = cur.fetchone()
+
         # Count the filtered scope before fetching only the requested page.
         filtered_count = 0
         if filter_user_ids:
@@ -5574,10 +5530,7 @@ def tasks_overview_view(request):
                 })
         
         context = {
-            'total_tasks': total_tasks,
-            'active_projects': active_projects,
-            'tasks_completed': tasks_completed,
-            'tasks_ending_soon': tasks_ending_soon,
+            **summary_counts,
             'tasks': tasks,
             'page_obj': page_obj,
             'pagination_query': pagination_query.urlencode(),

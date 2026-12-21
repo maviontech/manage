@@ -54,7 +54,7 @@
 
   .stats-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.5rem;
     margin-bottom: 2rem;
   }
@@ -74,9 +74,11 @@
   }
 
   .stat-card.total { border-left-color: var(--primary-color); }
-  .stat-card.active { border-left-color: var(--success-color); }
-  .stat-card.completed { border-left-color: var(--warning-color); }
-  .stat-card.ending { border-left-color: var(--danger-color); }
+  .stat-card.closed { border-left-color: var(--success-color); }
+  .stat-card.finished { border-left-color: var(--warning-color); }
+  .stat-card.overdue { border-left-color: var(--danger-color); }
+  .stat-card.open { border-left-color: #0ea5e9; }
+  .stat-card.reopened { border-left-color: #7c3aed; }
 
   .stat-card .label {
     font-size: 13px;
@@ -373,9 +375,12 @@
     opacity: 0.5;
   }
 
+  @media (min-width: 1440px) {
+    .stats-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+
   @media (max-width: 768px) {
-    /* Compact 2x2 stat grid instead of full-width stacked cards */
-    .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .stat-card { padding: 12px 14px; }
     .stat-card .label { font-size: 10px; }
     .stat-card .value { font-size: 24px; }
@@ -438,7 +443,7 @@
 {% block content %}
 <div class="page-header">
   <h1>📊 Tasks Overview</h1>
-  <p>Comprehensive view of all tasks, active projects, and completion metrics</p>
+  <p>Review task status and due dates across projects.</p>
 </div>
 
 <div class="stats-grid">
@@ -446,17 +451,25 @@
     <div class="label">Total Tasks Assigned</div>
     <div class="value">{{ total_tasks }}</div>
   </div>
-  <div class="stat-card active">
-    <div class="label">Active Projects</div>
-    <div class="value">{{ active_projects }}</div>
+  <div class="stat-card closed">
+    <div class="label">Closed Tasks</div>
+    <div class="value">{{ tasks_closed }}</div>
   </div>
-  <div class="stat-card completed">
-    <div class="label">Tasks Completed</div>
-    <div class="value">{{ tasks_completed }}</div>
+  <div class="stat-card finished">
+    <div class="label">Finished Tasks</div>
+    <div class="value">{{ tasks_finished }}</div>
   </div>
-  <div class="stat-card ending">
-    <div class="label">Tasks Ending Soon</div>
-    <div class="value">{{ tasks_ending_soon }}</div>
+  <div class="stat-card overdue">
+    <div class="label">Overdue Tasks</div>
+    <div class="value">{{ tasks_overdue }}</div>
+  </div>
+  <div class="stat-card open">
+    <div class="label">Open Tasks</div>
+    <div class="value">{{ tasks_open }}</div>
+  </div>
+  <div class="stat-card reopened">
+    <div class="label">Reopen Tasks</div>
+    <div class="value">{{ tasks_reopened }}</div>
   </div>
 </div>
 
