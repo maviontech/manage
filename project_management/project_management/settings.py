@@ -157,6 +157,12 @@ EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'no-reply@trackline.com')
 
+# Password change SMS
+TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '').strip()
+TWILIO_API_KEY = os.environ.get('TWILIO_API_KEY', '').strip()
+TWILIO_API_SECRET = os.environ.get('TWILIO_API_SECRET', '').strip()
+TWILIO_MESSAGING_SERVICE_SID = os.environ.get('TWILIO_MESSAGING_SERVICE_SID', '').strip()
+
 MYSQL_ADMIN_HOST = os.environ.get('MYSQL_ADMIN_HOST', '127.0.0.1')
 MYSQL_ADMIN_PORT = int(os.environ.get('MYSQL_ADMIN_PORT', '3306'))
 MYSQL_ADMIN_USER = os.environ.get('MYSQL_ADMIN_USER', 'root')

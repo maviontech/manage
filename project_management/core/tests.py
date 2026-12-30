@@ -1,7 +1,7 @@
 import time
 from io import BytesIO
 from unittest.mock import MagicMock, Mock, patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
@@ -14,7 +14,7 @@ from django.urls import resolve, reverse
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import TextBlock
 
-from core.auth import check_password
+from core.auth import check_password, hash_password
 from core.db_helpers import resolve_tenant_credentials
 from core.middleware import SessionTimeoutMiddleware
 from core.views_tasks import (
@@ -357,3 +357,115 @@ class PasswordResetTests(SimpleTestCase):
         self.assertEqual(credentials["database"], self.tenant["db_name"])
         self.assertEqual(credentials["user"], self.tenant["db_user"])
         self.master_cursor.execute.assert_called_once()
+
+
+@override_settings(
+    SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies",
+    TWILIO_ACCOUNT_SID="AC_fixture",
+    TWILIO_API_KEY="SK_fixture",
+    TWILIO_API_SECRET="fixture-secret",
+    TWILIO_MESSAGING_SERVICE_SID="MG_fixture",
+)
+class ChangePasswordTests(SimpleTestCase):
+    email = "user@example.com"
+    current_password = "Current-password-42"
+    new_password = "New-password-73"
+    phone = "+1 (202) 555-0102"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.current_hash = hash_password(cls.current_password)
+
+    def setUp(self):
+        session = self.client.session
+        session["user"] = {"id": 12, "email": self.email}
+        session["member_id"] = 34
+        session.save()
+        self.client.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
+
+        self.connection = MagicMock()
+        self.cursor = self.connection.cursor.return_value.__enter__.return_value
+        self.account = {"id": 12, "password_hash": self.current_hash, "phone": self.phone}
+        self.cursor.fetchone.side_effect = [self.account, {}]
+        self.cursor.rowcount = 1
+        self.url = reverse("change_password")
+
+        connector = patch("core.views_permissions.get_tenant_conn", return_value=self.connection)
+        sms_client = patch("core.sms.urlopen")
+        template_context = patch.multiple(
+            "core.context_processors",
+            get_tenant_work_types=Mock(return_value=[]),
+            check_is_admin=Mock(return_value=False),
+            get_user_permissions=Mock(return_value=set()),
+        )
+        self.sms_client = sms_client.start()
+        for mock_patch in (connector, template_context):
+            mock_patch.start()
+            self.addCleanup(mock_patch.stop)
+        self.addCleanup(sms_client.stop)
+
+    def submit_change(self, **overrides):
+        data = {
+            "current_password": self.current_password,
+            "new_password": self.new_password,
+            "confirm_password": self.new_password,
+        }
+        return self.client.post(self.url, {**data, **overrides}, follow=True)
+
+    def assert_sms_body(self, message):
+        self.sms_client.assert_called_once()
+        sms_request = self.sms_client.call_args.args[0]
+        self.assertEqual(sms_request.get_method(), "POST")
+        self.assertEqual(
+            parse_qs(sms_request.data.decode("ascii")),
+            {"To": ["+12025550102"], "MessagingServiceSid": ["MG_fixture"], "Body": [message]},
+        )
+
+    def test_committed_change_has_one_confirmation_and_sms_for_the_signed_in_account(self):
+        response = self.submit_change()
+
+        self.assertContains(response, "Your password was changed successfully.", count=1)
+        self.assertNotContains(self.client.get(self.url), "Your password was changed successfully.")
+        self.assertEqual(self.cursor.execute.call_args_list[0].args[1], (self.email,))
+        new_hash, updated_user_id, old_hash = self.cursor.execute.call_args.args[1]
+        self.assertEqual(updated_user_id, 12)
+        self.assertEqual(old_hash, self.current_hash)
+        self.assertEqual(check_password(self.new_password, new_hash), (True, False))
+        self.connection.commit.assert_called_once()
+        self.assert_sms_body("Your Trackline password was changed successfully.")
+
+    def test_incorrect_current_password_has_a_failure_notice_and_sms(self):
+        response = self.submit_change(current_password="Incorrect-password-42")
+
+        banner = "<strong>Your password was not changed.</strong>"
+        self.assertContains(response, banner, count=1, html=True)
+        self.assertNotContains(self.client.get(self.url), banner, html=True)
+        self.assertContains(response, "The current password is incorrect.")
+        self.cursor.execute.assert_called_once()
+        self.connection.commit.assert_not_called()
+        self.assert_sms_body("Your Trackline password was not changed.")
+
+    def test_reusing_the_current_password_reports_no_change(self):
+        response = self.submit_change(new_password=self.current_password, confirm_password=self.current_password)
+
+        self.assertContains(response, "Your password was not changed.")
+        self.assertContains(response, "Choose a new password that differs from your current password.")
+        self.connection.commit.assert_not_called()
+        self.assert_sms_body("Your Trackline password was not changed.")
+
+    def test_update_without_a_matching_row_has_a_failure_notice_and_sms(self):
+        self.cursor.rowcount = 0
+        response = self.submit_change()
+
+        self.assertContains(response, "Your password was not changed.")
+        self.connection.commit.assert_not_called()
+        self.assert_sms_body("Your Trackline password was not changed.")
+
+    def test_sms_timeout_does_not_change_a_successful_result(self):
+        self.sms_client.side_effect = TimeoutError
+        with self.assertLogs("project_management", "WARNING"):
+            response = self.submit_change()
+
+        self.assertContains(response, "Your password was changed successfully.")
+        self.connection.commit.assert_called_once()

@@ -1,171 +1,110 @@
 # core/views_permissions.py
+import logging
+
+import pymysql
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.urls import reverse
 from django.http import HttpResponse, JsonResponse
-from django.views.decorators.http import require_POST
-from django.http import HttpResponseForbidden, JsonResponse
-from .rbac import has_permission, require_permission
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods, require_POST
 
-# Helper: tenant connection
+from .auth import check_password, hash_password
 from .db_helpers import get_tenant_conn
+from .rbac import has_permission, require_permission
+from .sms import send_password_change_sms
 
-# --- Change Password (user) ---
+PASSWORD_CHANGE_FEEDBACK_KEY = "password_change_feedback"
+logger = logging.getLogger("project_management")
+
+
+def _password_change_error(cursor, account, current_password, new_password, confirm_password):
+    if not current_password or not new_password or not confirm_password:
+        return "Fill in all three password fields."
+    if new_password != confirm_password:
+        return "The new passwords do not match."
+    if len(new_password.encode("utf-8")) > 72:
+        return "The new password must be at most 72 bytes."
+
+    valid_password, _ = check_password(current_password, account["password_hash"])
+    if not valid_password:
+        return "The current password is incorrect."
+    if new_password == current_password:
+        return "Choose a new password that differs from your current password."
+
+    cursor.execute("SELECT * FROM password_policies LIMIT 1")
+    policy = cursor.fetchone() or {}
+    min_length = policy.get("min_length")
+    if min_length and len(new_password) < int(min_length):
+        return f"The new password must be at least {min_length} characters."
+    if policy.get("require_number") and not any(ch.isdigit() for ch in new_password):
+        return "The new password must contain a number."
+    if policy.get("require_upper") and not any(ch.isupper() for ch in new_password):
+        return "The new password must contain an uppercase letter."
+    if policy.get("require_lower") and not any(ch.islower() for ch in new_password):
+        return "The new password must contain a lowercase letter."
+    if policy.get("require_symbol") and not any(not ch.isalnum() for ch in new_password):
+        return "The new password must contain a symbol."
+    return None
+
+
+@never_cache
+@sensitive_post_parameters("current_password", "new_password", "confirm_password")
+@require_http_methods(["GET", "HEAD", "POST"])
 def change_password_page(request):
-    import logging
-    logger = logging.getLogger('project_management')
+    email = (request.session.get("user") or {}).get("email")
+    if not email:
+        return redirect("login_password")
 
-    # local import of auth helpers (adjust if your package layout differs)
+    if request.method != "POST":
+        feedback = request.session.pop(PASSWORD_CHANGE_FEEDBACK_KEY, None) if request.method == "GET" else None
+        return render(request, "core/change_password.html", {"change_feedback": feedback})
+
+    current_password = request.POST.get("current_password", "")
+    new_password = request.POST.get("new_password", "")
+    confirm_password = request.POST.get("confirm_password", "")
+    phone = None
+
     try:
-        from .auth import check_password, hash_password
-    except Exception:
-        # fallback if views_permissions is not a package module
-        from core.auth import check_password, hash_password
-
-    if request.method == 'POST':
-        cur_pw = request.POST.get('current_password', '')
-        new_pw = request.POST.get('new_password', '')
-        confirm = request.POST.get('confirm_password', '')
-        if new_pw != confirm:
-            messages.error(request, "New passwords do not match.")
-            return redirect('change_password')
-
-        member_id = request.session.get('member_id')
-        if not member_id:
-            return redirect('login')
-
-        # fetch stored hash
         conn = get_tenant_conn(request)
-        cur = conn.cursor()
-        try:
-            cur.execute("SELECT password_hash FROM users WHERE id=%s", (member_id,))
-            row = cur.fetchone()
-        finally:
-            try:
-                cur.close()
-            except Exception:
-                pass
-            try:
-                conn.close()
-            except Exception:
-                pass
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT u.id, u.password_hash, m.phone
+                FROM users u
+                LEFT JOIN members m ON m.email = u.email
+                WHERE u.email = %s
+                """,
+                (email,),
+            )
+            account = cursor.fetchone()
+            if account:
+                phone = account["phone"]
+                error = _password_change_error(cursor, account, current_password, new_password, confirm_password)
+                if error is None:
+                    cursor.execute(
+                        "UPDATE users SET password_hash = %s WHERE id = %s AND password_hash = %s",
+                        (hash_password(new_password), account["id"], account["password_hash"]),
+                    )
+                    if cursor.rowcount == 1:
+                        conn.commit()
+                    else:
+                        error = "Your account was updated during this request. Please try again."
+            else:
+                error = "Your account could not be loaded."
+    except (pymysql.MySQLError, RuntimeError):
+        logger.exception("Password change could not be saved")
+        error = "Please try again."
 
-        if not row:
-            messages.error(request, "User not found.")
-            return redirect('change_password')
-
-        stored_hash = row.get('password_hash') if isinstance(row, dict) else row[0]
-
-        # robust password check: check_password returns (ok, needs_rehash)
-        try:
-            ok, needs_rehash = check_password(cur_pw, stored_hash)
-        except TypeError:
-            # if legacy check_password signature (bool only), handle gracefully
-            try:
-                ok_bool = check_password(cur_pw, stored_hash)
-                ok, needs_rehash = bool(ok_bool), False
-            except Exception as e:
-                logger.exception("Unexpected error while checking password: %s", e)
-                messages.error(request, "An internal error occurred.")
-                return redirect('change_password')
-        except Exception as e:
-            logger.exception("Error during password verification: %s", e)
-            messages.error(request, "An internal error occurred.")
-            return redirect('change_password')
-
-        if not ok:
-            messages.error(request, "Current password is incorrect.")
-            return redirect('change_password')
-
-        # If the stored hash validated but was not bcrypt, re-hash current password to bcrypt and persist.
-        if needs_rehash:
-            try:
-                new_bcrypt = hash_password(cur_pw)
-                conn_up = get_tenant_conn(request)
-                cur_up = conn_up.cursor()
-                try:
-                    cur_up.execute("UPDATE users SET password_hash=%s WHERE id=%s", (new_bcrypt, member_id))
-                    conn_up.commit()
-                finally:
-                    try:
-                        cur_up.close()
-                    except Exception:
-                        pass
-                    try:
-                        conn_up.close()
-                    except Exception:
-                        pass
-            except Exception as e:
-                # log warning but do not block password change flow
-                logger.warning("Rehash-to-bcrypt failed for user %s: %s", member_id, e)
-
-        # optional: enforce password policy
-        conn2 = get_tenant_conn(request)
-        c2 = conn2.cursor()
-        try:
-            c2.execute("SELECT * FROM password_policies LIMIT 1")
-            policy = c2.fetchone()
-        finally:
-            try:
-                c2.close()
-            except Exception:
-                pass
-            try:
-                conn2.close()
-            except Exception:
-                pass
-
-        if policy:
-            # minimal checks (ensure keys exist in policy dict if using dict row)
-            min_len = policy.get('min_length') if isinstance(policy, dict) else policy['min_length']
-            require_number = policy.get('require_number') if isinstance(policy, dict) else policy['require_number']
-            require_upper = policy.get('require_upper') if isinstance(policy, dict) else policy['require_upper']
-            require_lower = policy.get('require_lower') if isinstance(policy, dict) else policy['require_lower']
-            require_symbol = policy.get('require_symbol') if isinstance(policy, dict) else policy['require_symbol']
-
-            if min_len and len(new_pw) < int(min_len):
-                messages.error(request, f"Password must be at least {min_len} characters.")
-                return redirect('change_password')
-            if require_number and not any(ch.isdigit() for ch in new_pw):
-                messages.error(request, "Password must contain a number.")
-                return redirect('change_password')
-            if require_upper and not any(ch.isupper() for ch in new_pw):
-                messages.error(request, "Password must contain an uppercase letter.")
-                return redirect('change_password')
-            if require_lower and not any(ch.islower() for ch in new_pw):
-                messages.error(request, "Password must contain a lowercase letter.")
-                return redirect('change_password')
-            if require_symbol and not any(not ch.isalnum() for ch in new_pw):
-                messages.error(request, "Password must contain a symbol.")
-                return redirect('change_password')
-
-        # update with new bcrypt hash
-        try:
-            new_hash = hash_password(new_pw)
-            conn3 = get_tenant_conn(request)
-            cur3 = conn3.cursor()
-            try:
-                cur3.execute("UPDATE users SET password_hash=%s WHERE id=%s", (new_hash, member_id))
-                conn3.commit()
-            finally:
-                try:
-                    cur3.close()
-                except Exception:
-                    pass
-                try:
-                    conn3.close()
-                except Exception:
-                    pass
-        except Exception as e:
-            logger.exception("Failed to update password for user %s: %s", member_id, e)
-            messages.error(request, "Could not update password due to an internal error.")
-            return redirect('change_password')
-
-        messages.success(request, "Your password has been changed.")
-        return redirect('change_password')
-
-    return render(request, 'core/change_password.html', {})
-
+    changed = error is None
+    request.session[PASSWORD_CHANGE_FEEDBACK_KEY] = {
+        "changed": changed,
+        "message": "Your password was changed successfully." if changed else "Your password was not changed.",
+        "error": error,
+    }
+    send_password_change_sms(phone, changed=changed)
+    return redirect("change_password")
 
 
 # --- Roles & Permissions page (list & edit) ---
