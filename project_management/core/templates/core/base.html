@@ -770,16 +770,20 @@
           <div class="user-dropdown-wrapper" style="position:relative;">
             <button id="user-menu-btn" class="user-mini-box" title="Profile" aria-haspopup="true" aria-expanded="false" onclick="toggleUserDropdown(event)">
               <div class="avatar-sm">
-                {% if request.session.profile_photo %}
-                  <img src="{{ MEDIA_URL }}{{ request.session.profile_photo }}" alt="Profile" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">
-                {% elif request.session.cn and request.session.cn|length > 0 %}
-                  {{ request.session.cn|first|upper }}
-                {% elif request.session.member_name and request.session.member_name|length > 0 %}
-                  {{ request.session.member_name|first|upper }}
-                {% elif request.user.is_authenticated and request.user.username and request.user.username|length > 0 %}
-                  {{ request.user.username|first|upper }}
-                {% else %}
-                  ?
+                <img data-profile-avatar alt="Profile" style="width:100%;height:100%;object-fit:cover;border-radius:50%;"
+                     {% if request.session.profile_photo %}src="{{ MEDIA_URL }}{{ request.session.profile_photo }}"{% else %}hidden{% endif %}>
+                {% if not request.session.profile_photo %}
+                  <span data-profile-avatar-initial>
+                    {% if request.session.cn and request.session.cn|length > 0 %}
+                      {{ request.session.cn|first|upper }}
+                    {% elif request.session.member_name and request.session.member_name|length > 0 %}
+                      {{ request.session.member_name|first|upper }}
+                    {% elif request.user.is_authenticated and request.user.username and request.user.username|length > 0 %}
+                      {{ request.user.username|first|upper }}
+                    {% else %}
+                      ?
+                    {% endif %}
+                  </span>
                 {% endif %}
                 <span id="header-online-indicator" class="online-indicator" style="position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;background:#10b981;border-radius:50%;box-shadow:0 0 0 6px rgba(16,185,129,0.08);display:none;" title="Online"></span>
               </div>
@@ -800,16 +804,20 @@
             <div id="user-dropdown" class="user-dropdown" style="display:none;position:absolute;right:0;top:calc(100% + 8px);width:280px;background:var(--theme-surface);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.15);z-index:9999;border:1px solid var(--theme-border);">
               <div style="padding:14px;border-bottom:1px solid var(--theme-border);display:flex;gap:12px;align-items:center;">
                 <div style="width:56px;height:56px;border-radius:999px;overflow:hidden;background:var(--theme-surface);flex:0 0 56px;display:flex;align-items:center;justify-content:center;">
-                  {% if request.session.profile_photo %}
-                    <img src="{{ MEDIA_URL }}{{ request.session.profile_photo }}" alt="Profile" style="width:56px;height:56px;object-fit:cover;border-radius:50%;"/>
-                  {% elif request.session.cn and request.session.cn|length > 0 %}
-                    <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--theme-text);">{{ request.session.cn|first|upper }}</div>
-                  {% elif request.session.member_name and request.session.member_name|length > 0 %}
-                    <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--theme-text);">{{ request.session.member_name|first|upper }}</div>
-                  {% elif request.user.is_authenticated and request.user.username and request.user.username|length > 0 %}
-                    <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--theme-text);">{{ request.user.username|first|upper }}</div>
-                  {% else %}
-                    <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--theme-text);">?</div>
+                  <img data-profile-avatar alt="Profile" style="width:56px;height:56px;object-fit:cover;border-radius:50%;"
+                       {% if request.session.profile_photo %}src="{{ MEDIA_URL }}{{ request.session.profile_photo }}"{% else %}hidden{% endif %}>
+                  {% if not request.session.profile_photo %}
+                    <span data-profile-avatar-initial style="font-weight:700;color:var(--theme-text);">
+                      {% if request.session.cn and request.session.cn|length > 0 %}
+                        {{ request.session.cn|first|upper }}
+                      {% elif request.session.member_name and request.session.member_name|length > 0 %}
+                        {{ request.session.member_name|first|upper }}
+                      {% elif request.user.is_authenticated and request.user.username and request.user.username|length > 0 %}
+                        {{ request.user.username|first|upper }}
+                      {% else %}
+                        ?
+                      {% endif %}
+                    </span>
                   {% endif %}
                 </div>
                 <div style="flex:1;min-width:0;">

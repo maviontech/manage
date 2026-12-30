@@ -1,361 +1,143 @@
 {% extends "core/base.html" %}
-{% block title %}Profile{% endblock %}
+{% load static %}
+
+{% block title %}My Profile{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'core/css/profile.css' %}">
+{% endblock %}
+
 {% block content %}
-<style>
-    body {
-        background: var(--theme-bg);
-        font-family: 'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-        min-height: 100vh;
-    }
-    .profile-main-wrap {
-        max-width: 1000px;
-        margin: 50px auto 40px auto;
-        padding: 0 20px;
-    }
-    .profile-card {
-        background: var(--theme-surface);
-        border-radius: 24px;
-        box-shadow: var(--theme-shadow-md);
-        padding: 2.5rem 3rem;
-        margin-bottom: 2rem;
-        border: 1px solid var(--theme-border);
-        display: flex;
-        align-items: center;
-        gap: 2.5rem;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        position: relative;
-        overflow: hidden;
-    }
-    .profile-card::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: linear-gradient(90deg, #2563eb, #3b82f6, #60a5fa);
-    }
-    .profile-avatar {
-        width: 130px;
-        height: 130px;
-        border-radius: 50%;
-        object-fit: cover;
-        border: 4px solid #fff;
-        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.2), 0 0 0 4px rgba(37, 99, 235, 0.1);
-        transition: transform 0.3s ease, box-shadow 0.3s ease;
-    }
-    .profile-avatar:hover {
-        transform: scale(1.05);
-        box-shadow: 0 12px 32px rgba(37, 99, 235, 0.25), 0 0 0 6px rgba(37, 99, 235, 0.15);
-    }
-    .profile-info {
-        flex: 1;
-        min-width: 220px;
-    }
-    .profile-name {
-        font-size: 2.2rem;
-        font-weight: 700;
-        color: var(--theme-text);
-        margin-bottom: 0.3em;
-        letter-spacing: -0.5px;
-        line-height: 1.2;
-    }
-    .profile-title {
-        font-size: 1.1rem;
-        color: #3b82f6;
-        margin-bottom: 0.5em;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5em;
-        background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-        padding: 0.4em 1em;
-        border-radius: 20px;
-        margin-right: 0.5em;
-        margin-top: 0.3em;
-    }
-    .profile-title::before {
-        content: '●';
-        font-size: 0.6em;
-        color: #2563eb;
-    }
-    .profile-actions {
-        display: flex;
-        gap: 0.8em;
-        min-width: 140px;
-    }
-    .btn {
-        padding: 0.75em 1.8em;
-        border-radius: 12px;
-        border: none;
-        font-weight: 600;
-        font-size: 0.95rem;
-        cursor: pointer;
-        transition: all 0.25s ease;
-        text-align: center;
-        letter-spacing: 0.3px;
-    }
-    .btn-follow {
-        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-        color: #fff;
-        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-    }
-    .btn-follow:hover { 
-        background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-        transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
-    }
-    .btn-message {
-        background: var(--theme-surface);
-        color: #2563eb;
-        border: 2px solid var(--theme-border);
-        box-shadow: var(--theme-shadow);
-    }
-    .btn-message:hover {
-        background: var(--theme-surface-hover);
-        border-color: #2563eb;
-        transform: translateY(-2px);
-    }
-    .profile-social {
-        display: flex;
-        gap: 1.5rem;
-        margin-bottom: 2rem;
-        flex-wrap: wrap;
-    }
-    .social-card {
-        flex: 1 1 100%;
-        background: var(--theme-surface);
-        border-radius: 20px;
-        border: 1px solid var(--theme-border);
-        box-shadow: var(--theme-shadow);
-        padding: 1.5rem 2rem;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem 2rem;
-        min-width: 180px;
-    }
-    .social-item {
-        font-size: 1rem;
-        color: var(--theme-text-secondary);
-        display: flex;
-        align-items: center;
-        gap: 0.8em;
-        font-weight: 500;
-        padding: 0.6em 1em;
-        background: var(--theme-input-bg);
-        border-radius: 10px;
-        transition: all 0.2s ease;
-    }
-    .social-item:hover {
-        background: var(--theme-surface-hover);
-        transform: translateX(4px);
-    }
-    .social-item a {
-        color: #2563eb;
-        text-decoration: none;
-        word-break: break-all;
-        transition: color 0.2s ease;
-    }
-    .social-item a:hover {
-        color: #1d4ed8;
-        text-decoration: underline;
-    }
-    .social-item i {
-        width: 24px; 
-        height: 24px; 
-        display: inline-block;
-        background-size: contain; 
-        background-repeat: no-repeat;
-        opacity: 0.75;
-        filter: brightness(0) saturate(100%) invert(29%) sepia(98%) saturate(1234%) hue-rotate(213deg) brightness(97%) contrast(93%);
-    }
-    .icon.github { background-image: url('https://cdn.jsdelivr.net/npm/simple-icons@v9/icons/github.svg'); }
-    .icon.twitter { background-image: url('https://cdn.jsdelivr.net/npm/simple-icons@v9/icons/twitter.svg'); }
-    .icon.facebook { background-image: url('https://cdn.jsdelivr.net/npm/simple-icons@v9/icons/facebook.svg'); }
-    .icon.linkedin { background-image: url('https://cdn.jsdelivr.net/npm/simple-icons@v9/icons/linkedin.svg'); }
-    .profile-contact-card {
-        background: var(--theme-surface);
-        border-radius: 24px;
-        border: 1px solid var(--theme-border);
-        box-shadow: var(--theme-shadow-md);
-        padding: 2.5rem 3rem;
-        margin-bottom: 2rem;
-    }
-    .card-title {
-        font-size: 1.4rem;
-        font-weight: 700;
-        color: var(--theme-text);
-        margin-bottom: 1.8rem;
-        letter-spacing: -0.3px;
-        display: flex;
-        align-items: center;
-        gap: 0.6em;
-    }
-    .card-title::before {
-        content: '';
-        width: 4px;
-        height: 24px;
-        background: linear-gradient(180deg, #2563eb, #3b82f6);
-        border-radius: 4px;
-    }
-    .info-grid {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 1.5rem 3rem;
-    }
-    .info-group {
-        padding: 1rem 1.2rem;
-        background: var(--theme-input-bg);
-        border-radius: 14px;
-        border: 1px solid var(--theme-border);
-        transition: all 0.2s ease;
-    }
-    .info-group:hover {
-        background: var(--theme-surface-hover);
-        border-color: #c7d2fe;
-        transform: translateY(-2px);
-    }
-    .info-group label {
-        font-size: 0.85rem;
-        color: var(--theme-text-secondary);
-        font-weight: 600;
-        margin-bottom: 0.4em;
-        display: block;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-    .data-value {
-        font-size: 1.1rem;
-        color: var(--theme-text);
-        font-weight: 600;
-        margin-top: 0.2em;
-        letter-spacing: 0.1px;
-    }
-    .wide-span {
-        grid-column: 1 / -1;
-    }
-    .btn-edit-profile {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6em;
-        margin-top: 2rem;
-        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-        color: #fff;
-        padding: 0.9em 2.4em;
-        border-radius: 14px;
-        font-size: 1rem;
-        font-weight: 600;
-        text-decoration: none;
-        transition: all 0.25s ease;
-        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-        letter-spacing: 0.3px;
-    }
-    .btn-edit-profile::before {
-        content: '✏️';
-        font-size: 1.1em;
-    }
-    .btn-edit-profile:hover { 
-        background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-        color: #fff; 
-        transform: translateY(-3px);
-        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
-    }
-    @media (max-width: 700px) {
-        .profile-main-wrap { padding: 0 12px; margin-top: 20px; }
-        .profile-card, .profile-contact-card { 
-            flex-direction: column; 
-            padding: 1.5rem 1.2rem; 
-            text-align: center;
-        }
-        .profile-card { gap: 1.5rem; }
-        .profile-avatar { width: 100px; height: 100px; }
-        .profile-name { font-size: 1.6rem; }
-        .profile-social { flex-direction: column; gap: 1rem; }
-        .social-card { padding: 1rem; }
-        .info-grid { grid-template-columns: 1fr; gap: 1rem; }
-        .profile-actions { 
-            flex-direction: row; 
-            width: 100%; 
-            justify-content: center; 
-        }
-        .btn-edit-profile { width: 100%; justify-content: center; }
-    }
-</style>
-<div class="profile-main-wrap">
-    <div class="profile-card">
-        {% if profile.profile_photo %}
-            <img src="{{ MEDIA_URL }}{{ profile.profile_photo }}" alt="User Avatar" class="profile-avatar">
-        {% else %}
-            <img src="https://bootdey.com/img/Content/avatar/avatar7.png" alt="User Avatar" class="profile-avatar">
-        {% endif %}
-        <div class="profile-info">
-            <div class="profile-name">{{ profile.first_name|default:"N/A" }} {{ profile.last_name|default:"" }}</div>
-            {% if user_roles %}
-                {% for role in user_roles %}
-                    <div class="profile-title">{{ role.role_name }}</div>
-                {% endfor %}
-            {% else %}
-                <div class="profile-title">{{ profile.meta|default:"Member" }}</div>
-            {% endif %}
+<div class="profile-page">
+    <header class="profile-hero tl-card">
+        <div class="profile-cover">
+            <span class="profile-cover-label"><i class="fa-regular fa-id-card" aria-hidden="true"></i> My profile</span>
         </div>
-        <div class="profile-actions">
-            <button class="btn btn-follow">Follow</button>
-            <button class="btn btn-message">Message</button>
-        </div>
-    </div>
-    <div class="profile-social">
-        <div class="social-card">
-            {% if social_links.github_url %}
-                <div class="social-item"><i class="icon github"></i> <a href="{{ social_links.github_url }}" target="_blank">{{ social_links.github_url }}</a></div>
-            {% endif %}
-            {% if social_links.twitter_url %}
-                <div class="social-item"><i class="icon twitter"></i> <a href="{{ social_links.twitter_url }}" target="_blank">{{ social_links.twitter_url }}</a></div>
-            {% endif %}
-            {% if social_links.facebook_url %}
-                <div class="social-item"><i class="icon facebook"></i> <a href="{{ social_links.facebook_url }}" target="_blank">{{ social_links.facebook_url }}</a></div>
-            {% endif %}
-            {% if social_links.linkedin_url %}
-                <div class="social-item"><i class="icon linkedin"></i> <a href="{{ social_links.linkedin_url }}" target="_blank">{{ social_links.linkedin_url }}</a></div>
-            {% endif %}
-            {% if not social_links.github_url and not social_links.twitter_url and not social_links.facebook_url and not social_links.linkedin_url %}
-                <div class="social-item">No social links added.</div>
-            {% endif %}
-        </div>
-    </div>
-    <div class="profile-contact-card">
-        <div class="card-title">Contact Information</div>
-        <div class="info-grid">
-            <div class="info-group">
-                <label>Full Name</label>
-                <div class="data-value">{{ profile.first_name|default:"" }} {{ profile.last_name|default:"" }}</div>
+        <div class="profile-hero-content">
+            <div class="profile-identity">
+                <div class="profile-identity-avatar">
+                    {% if profile.profile_photo %}
+                        <img src="{{ MEDIA_URL }}{{ profile.profile_photo }}" alt="">
+                    {% else %}
+                        <span aria-hidden="true">{{ profile_initials }}</span>
+                    {% endif %}
+                </div>
+                <div class="profile-identity-text">
+                    <h1>{{ profile_name }}</h1>
+                    {% if profile_title or profile.created_at %}
+                        <div class="profile-identity-meta">
+                            {% if profile_title %}<span class="profile-job-title">{{ profile_title }}</span>{% endif %}
+                            {% if profile.created_at %}
+                                <span class="profile-member-since">
+                                    <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+                                    Member since <time datetime="{{ profile.created_at|date:'Y-m' }}">{{ profile.created_at|date:"F Y" }}</time>
+                                </span>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </div>
             </div>
-            <div class="info-group">
-                <label>Email</label>
-                <div class="data-value">{{ profile.email|default:"N/A" }}</div>
-            </div>
-            <div class="info-group">
-                <label>City</label>
-                <div class="data-value">{{ profile.city|default:"N/A" }}</div>
-            </div>
-            <div class="info-group">
-                <label>Phone</label>
-                <div class="data-value">{{ profile.phone|default:"N/A" }}</div>
-            </div>
-            <div class="info-group">
-                <label>Date of Birth</label>
-                <div class="data-value">{{ profile.dob|date:"d-m-Y"|default:"N/A" }}</div>
-            </div>
-            <div class="info-group">
-                <label>Mobile Optional</label>
-                <div class="data-value">{{ profile.phone|default:"N/A" }}</div>
-            </div>
-            <div class="info-group wide-span">
-                <label>Address</label>
-                <div class="data-value">{{ profile.address|default:"N/A" }}</div>
+            <div class="profile-actions">
+                <a class="profile-action profile-action-secondary" href="{% url 'change_password' %}">
+                    <i class="fa-solid fa-key" aria-hidden="true"></i> Change password
+                </a>
+                <a class="profile-action profile-action-primary" href="{% url 'profile_edit' %}">
+                    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Edit profile
+                </a>
             </div>
         </div>
-        <a href="{% url 'profile_edit' %}" class="btn btn-edit-profile">Edit Profile</a>
+    </header>
+
+    <div class="profile-layout">
+        <section class="profile-panel tl-card" aria-labelledby="profile-details-title">
+            <header class="profile-panel-heading">
+                <h2 id="profile-details-title">Contact and personal details</h2>
+            </header>
+            <dl class="profile-details">
+                <div class="profile-detail">
+                    <dt>Work email</dt>
+                    <dd>
+                        {% if profile_email %}
+                            <a href="mailto:{{ profile_email }}">{{ profile_email }}</a>
+                        {% else %}
+                            <span class="profile-empty">Not provided</span>
+                        {% endif %}
+                    </dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Phone</dt>
+                    <dd>
+                        {% if profile.phone %}
+                            <a href="tel:{{ profile.phone }}">{{ profile.phone }}</a>
+                        {% else %}
+                            <span class="profile-empty">Not provided</span>
+                        {% endif %}
+                    </dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>City</dt>
+                    <dd>
+                        {% if profile.city %}{{ profile.city }}{% else %}<span class="profile-empty">Not provided</span>{% endif %}
+                    </dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Date of birth</dt>
+                    <dd>
+                        {% if profile.dob %}
+                            <time datetime="{{ profile.dob|date:'Y-m-d' }}">{{ profile.dob|date:"j M Y" }}</time>
+                        {% else %}
+                            <span class="profile-empty">Not provided</span>
+                        {% endif %}
+                    </dd>
+                </div>
+                <div class="profile-detail profile-detail-wide">
+                    <dt>Address</dt>
+                    <dd>{% if profile.address %}{{ profile.address }}{% else %}<span class="profile-empty">Not provided</span>{% endif %}</dd>
+                </div>
+            </dl>
+        </section>
+
+        <div class="profile-side">
+            <section class="profile-panel tl-card" aria-labelledby="profile-roles-title">
+                <header class="profile-panel-heading">
+                    <h2 id="profile-roles-title">Roles and access</h2>
+                </header>
+                {% if user_roles %}
+                    <ul class="profile-role-list">
+                        {% for role in user_roles %}
+                            <li>
+                                <span class="profile-role-name">{{ role.role_name }}</span>
+                                {% if role.project_name %}<span class="profile-role-scope">{{ role.project_name }}</span>{% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="profile-panel-note">No role assignments</p>
+                {% endif %}
+            </section>
+
+            <section class="profile-panel tl-card" aria-labelledby="profile-social-title">
+                <header class="profile-panel-heading">
+                    <h2 id="profile-social-title">Social profiles</h2>
+                </header>
+                {% if social_profiles %}
+                    <ul class="profile-link-list">
+                        {% for link in social_profiles %}
+                            <li>
+                                <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">
+                                    <i class="fa-brands {{ link.icon }}" aria-hidden="true"></i>
+                                    <span>{{ link.label }}</span>
+                                    <i class="fa-solid fa-arrow-up-right-from-square profile-link-arrow" aria-hidden="true"></i>
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <a class="profile-add-link" href="{% url 'profile_edit' %}#profile-social-links">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add social links
+                    </a>
+                {% endif %}
+            </section>
+        </div>
     </div>
 </div>
 {% endblock %}

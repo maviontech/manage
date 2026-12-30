@@ -1,6 +1,9 @@
 # views.py
 from django.shortcuts import render, redirect
 from django.views.decorators.csrf import csrf_exempt
+from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
+from django.forms import DateField, ImageField
 from django.http import JsonResponse
 from .auth import identify_tenant_by_email, authenticate
 from .db_connector import get_connection_from_config
@@ -16,6 +19,11 @@ from django.utils import timezone
 from datetime import date, datetime, timedelta
 import logging
 import json
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pymysql
 
 logger = logging.getLogger('project_management')
 
@@ -2328,6 +2336,9 @@ def profile_view(request):
                     'profile_photo': row[9] if len(row) > 9 else None,
                 }
         
+        if row and request.session.get('profile_photo') != profile.get('profile_photo'):
+            request.session['profile_photo'] = profile['profile_photo']
+
         # Fetch social links
         cur.execute("SELECT github_url, twitter_url, facebook_url, linkedin_url FROM member_social_links WHERE member_id=%s LIMIT 1", (member_id,))
         social_row = cur.fetchone()
@@ -2390,115 +2401,183 @@ def profile_view(request):
                     'role_name': role_row[0],
                     'project_name': 'Tenant-wide'
                 })
-        # Deduplicate roles by name so a role shows once on the profile
-        deduped = {}
-        for r in user_roles:
-            rn = (r.get('role_name') or '').strip()
-            if not rn:
-                continue
-            if rn not in deduped:
-                deduped[rn] = r
-        user_roles = list(deduped.values())
-                
-    except Exception:
-        profile = {}
-        social_links = {}
-        user_roles = []
+        # A role can cover several projects or also be assigned tenant-wide.
+        user_roles = list({
+            (role["role_name"], role["project_name"]): role
+            for role in user_roles
+            if (role["role_name"] or "").strip()
+        }.values())
+
+    except pymysql.MySQLError:
+        logger.exception("Could not load all profile details")
     finally:
         cur.close()
         conn.close()
 
-    return render(request, 'core/profile_view.html', {
-        'profile': profile, 
-        'social_links': social_links,
-        'user_roles': user_roles
+    profile_name = " ".join(
+        name.strip() for name in (profile.get("first_name"), profile.get("last_name")) if name
+    ).strip()
+    profile_name = profile_name or request.session.get("member_name") or "Member"
+    profile_initials = "".join(part[0].upper() for part in profile_name.split()[:2])
+
+    title = profile.get("meta") or ""
+    try:
+        title = json.loads(title)
+    except (TypeError, ValueError):
+        pass
+    profile_title = title.strip() if isinstance(title, str) else ""
+    if not profile_title and user_roles:
+        profile_title = user_roles[0]["role_name"]
+
+    social_profiles = []
+    for field, label, icon in (
+        ("github_url", "GitHub", "fa-github"),
+        ("linkedin_url", "LinkedIn", "fa-linkedin"),
+        ("twitter_url", "X / Twitter", "fa-twitter"),
+        ("facebook_url", "Facebook", "fa-facebook"),
+    ):
+        url = (social_links.get(field) or "").strip()
+        try:
+            parsed_url = urlsplit(url)
+        except ValueError:
+            continue
+        if parsed_url.scheme in {"http", "https"} and parsed_url.netloc:
+            social_profiles.append({"url": url, "label": label, "icon": icon})
+
+    return render(request, "core/profile_view.html", {
+        "profile": profile,
+        "profile_name": profile_name,
+        "profile_initials": profile_initials,
+        "profile_title": profile_title,
+        "profile_email": profile.get("email") or user.get("email"),
+        "social_profiles": social_profiles,
+        "user_roles": user_roles,
     })
+
+
+def _store_profile_photo(upload, member_id):
+    photo = ImageField().clean(upload)
+    extension = Path(photo.name).suffix.lower()
+    name = f"profile_photos/member_{member_id}_{uuid4().hex}{extension}"
+    return default_storage.save(name, photo)
+
+
+def _update_profile_details(cur, data, member_id, photo_path):
+    first_name = data.get("first_name", "").strip()
+    last_name = data.get("last_name", "").strip()
+    phone = data.get("phone", "").strip()
+    meta = json.dumps(data.get("meta", "").strip())
+    city = data.get("city", "").strip()
+    dob = DateField(required=False).clean(data.get("dob", "").strip())
+    address = data.get("address", "").strip()
+    github_url = data.get("github_url", "").strip()
+    twitter_url = data.get("twitter_url", "").strip()
+    facebook_url = data.get("facebook_url", "").strip()
+    linkedin_url = data.get("linkedin_url", "").strip()
+
+    cur.execute(
+        """
+        UPDATE members
+        SET first_name=%s, last_name=%s, phone=%s, meta=%s, city=%s, dob=%s, address=%s,
+            profile_photo=COALESCE(%s, profile_photo)
+        WHERE id=%s
+        """,
+        (first_name, last_name, phone, meta, city, dob, address, photo_path, member_id),
+    )
+    cur.execute(
+        """
+        INSERT INTO member_social_links (member_id, github_url, twitter_url, facebook_url, linkedin_url)
+        VALUES (%s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            github_url=VALUES(github_url),
+            twitter_url=VALUES(twitter_url),
+            facebook_url=VALUES(facebook_url),
+            linkedin_url=VALUES(linkedin_url)
+        """,
+        (member_id, github_url, twitter_url, facebook_url, linkedin_url),
+    )
+
+
+def _rollback_profile_update(conn, photo_path):
+    try:
+        conn.rollback()
+    except pymysql.MySQLError:
+        logger.exception("Could not roll back the profile update")
+        return
+
+    if photo_path:
+        try:
+            default_storage.delete(photo_path)
+        except OSError:
+            logger.warning("Could not remove an unsaved profile photo", exc_info=True)
+
+
 def profile_edit_view(request):
-    """Display the profile edit form and handle profile updates."""
-    import os
-    from django.conf import settings
-    
-    user = request.session.get('user')
-    member_id = request.session.get('member_id')
+    """Save the signed-in member's photo or contact details."""
+    user = request.session.get("user")
+    member_id = request.session.get("member_id")
+    photo_only = request.method == "POST" and request.POST.get("action") == "upload_photo"
+    photo_json = photo_only and "application/json" in request.headers.get("Accept", "")
 
     if not user or not member_id:
-        return redirect('login_password')
+        if photo_json:
+            return JsonResponse({"error": "Please sign in again to upload a photo."}, status=401)
+        return redirect("login_password")
 
-    conn = get_tenant_conn(request)
-    cur = conn.cursor()
+    try:
+        conn = get_tenant_conn(request)
+    except (pymysql.MySQLError, RuntimeError):
+        logger.exception("Could not load the profile database")
+        error_msg = "Your profile is temporarily unavailable. Please try again."
+        if photo_json:
+            return JsonResponse({"error": error_msg}, status=503)
+        return render(request, "core/profile_edit.html", {"error": error_msg}, status=503)
+
     error_msg = None
-
-    # ---------------------- POST: Save Updates ----------------------
-    import json
-    if request.method == 'POST':
-        first_name = request.POST.get('first_name', '').strip()
-        last_name = request.POST.get('last_name', '').strip()
-        phone = request.POST.get('phone', '').strip()
-        meta = json.dumps(request.POST.get('meta', '').strip())
-        city = request.POST.get('city', '').strip()
-        dob = request.POST.get('dob', '').strip() # Expecting 'YYYY-MM-DD' format
-        address = request.POST.get('address', '').strip()
-        github_url = request.POST.get('github_url', '').strip()
-        twitter_url = request.POST.get('twitter_url', '').strip()
-        facebook_url = request.POST.get('facebook_url', '').strip()
-        linkedin_url = request.POST.get('linkedin_url', '').strip()
-        
-        # Handle profile photo upload
-        profile_photo_path = None
-        if 'profile_photo' in request.FILES:
-            photo = request.FILES['profile_photo']
-            # Create directory if it doesn't exist
-            upload_dir = os.path.join(settings.MEDIA_ROOT, 'profile_photos')
-            os.makedirs(upload_dir, exist_ok=True)
-            # Generate unique filename
-            file_ext = os.path.splitext(photo.name)[1]
-            filename = f"member_{member_id}{file_ext}"
-            file_path = os.path.join(upload_dir, filename)
-            # Save file
-            with open(file_path, 'wb+') as destination:
-                for chunk in photo.chunks():
-                    destination.write(chunk)
-            profile_photo_path = f"profile_photos/{filename}"
-
+    if request.method == "POST":
+        photo_path = None
+        upload = request.FILES.get("profile_photo")
         try:
-            # Update member info
-            if profile_photo_path:
-                cur.execute("""
-                    UPDATE members
-                    SET first_name=%s, last_name=%s, phone=%s, meta=%s, city=%s, dob=%s, address=%s, profile_photo=%s
-                    WHERE id=%s
-                """, (first_name, last_name, phone, meta, city, dob, address, profile_photo_path, member_id))
-            else:
-                cur.execute("""
-                    UPDATE members
-                    SET first_name=%s, last_name=%s, phone=%s, meta=%s, city=%s, dob=%s, address=%s
-                    WHERE id=%s
-                """, (first_name, last_name, phone, meta, city, dob, address, member_id))
-            # Upsert social links
-            cur.execute("""
-                INSERT INTO member_social_links (member_id, github_url, twitter_url, facebook_url, linkedin_url)
-                VALUES (%s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE
-                    github_url=VALUES(github_url),
-                    twitter_url=VALUES(twitter_url),
-                    facebook_url=VALUES(facebook_url),
-                    linkedin_url=VALUES(linkedin_url)
-            """, (member_id, github_url, twitter_url, facebook_url, linkedin_url))
-            conn.commit()
-            
-            # Update session with new profile photo if uploaded
-            if profile_photo_path:
-                request.session['profile_photo'] = profile_photo_path
-            
-            return redirect('profile')
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Profile update failed: {e}", exc_info=True)
-            error_msg = f"Update failed: {str(e)}"
+            conn.begin()
+            if photo_only or upload is not None:
+                photo_path = _store_profile_photo(upload, member_id)
 
-    # ---------------------- GET: Fetch Profile Data ----------------------
+            with conn.cursor() as cur:
+                if photo_only:
+                    cur.execute("UPDATE members SET profile_photo=%s WHERE id=%s", (photo_path, member_id))
+                    if cur.rowcount != 1:
+                        raise ValidationError("Your profile could not be found.")
+                else:
+                    _update_profile_details(cur, request.POST, member_id, photo_path)
+            conn.commit()
+        except ValidationError as exc:
+            _rollback_profile_update(conn, photo_path)
+            error_msg = exc.messages[0]
+            error_status = 400
+        except (pymysql.MySQLError, OSError):
+            _rollback_profile_update(conn, photo_path)
+            logger.exception("Could not save the profile update")
+            error_msg = (
+                "Could not save the profile photo. Please try again."
+                if photo_only else "Could not save your profile. Please try again."
+            )
+            error_status = 500
+        else:
+            if photo_path:
+                request.session["profile_photo"] = photo_path
+            if photo_json:
+                return JsonResponse({"photo_url": default_storage.url(photo_path)})
+            if photo_only:
+                request.session["profile_photo_message"] = "Profile photo updated."
+                return redirect("profile_edit")
+            return redirect("profile")
+
+        if photo_json:
+            return JsonResponse({"error": error_msg}, status=error_status)
+
     profile = {}
     social_links = {}
+    cur = conn.cursor()
     try:
         cur.execute("""
             SELECT email, first_name, last_name, phone, meta, city, dob, address, profile_photo
@@ -2540,6 +2619,9 @@ def profile_edit_view(request):
                     'address': row[7],
                     'profile_photo': row[8] if len(row) > 8 else None,
                 }
+        if row and request.session.get('profile_photo') != profile.get('profile_photo'):
+            request.session['profile_photo'] = profile['profile_photo']
+
         # Fetch social links
         cur.execute("SELECT github_url, twitter_url, facebook_url, linkedin_url FROM member_social_links WHERE member_id=%s LIMIT 1", (member_id,))
         social_row = cur.fetchone()
@@ -2558,18 +2640,17 @@ def profile_edit_view(request):
                     'facebook_url': social_row[2],
                     'linkedin_url': social_row[3],
                 }
-    except Exception as e:
-        error_msg = f"Error loading profile: {str(e)}"
-        social_links = {}
+    except pymysql.MySQLError:
+        logger.exception("Could not read the profile details")
+        error_msg = error_msg or "Could not load your profile details. Please try again."
     finally:
         cur.close()
-        conn.close()
 
-    # ---------------------- RENDER PAGE ----------------------
     return render(request, 'core/profile_edit.html', {
         'profile': profile,
         'social_links': social_links,
-        'error': error_msg
+        'error': error_msg,
+        'photo_message': request.session.pop('profile_photo_message', None),
     })
 
 def profile_change_password_view(request):

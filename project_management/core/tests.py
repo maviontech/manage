@@ -8,11 +8,14 @@ from django.contrib import messages
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core import mail
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import resolve, reverse
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import TextBlock
+from PIL import Image
 
 from core.auth import check_password, hash_password
 from core.db_helpers import resolve_tenant_credentials
@@ -469,3 +472,99 @@ class ChangePasswordTests(SimpleTestCase):
 
         self.assertContains(response, "Your password was changed successfully.")
         self.connection.commit.assert_called_once()
+
+
+@override_settings(
+    SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies",
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    },
+)
+class ProfilePhotoTests(SimpleTestCase):
+    def setUp(self):
+        self.url = reverse("profile_edit")
+        self.connection = MagicMock()
+        self.cursor = self.connection.cursor.return_value
+        self.cursor.__enter__.return_value = self.cursor
+        self.cursor.rowcount = 1
+
+        session = self.client.session
+        session["user"] = {"email": "user@example.com"}
+        session["member_id"] = 12
+        session["member_name"] = "Test User"
+        session["profile_photo"] = "profile_photos/previous.png"
+        session.save()
+        self.client.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
+
+        connector = patch("core.views.get_tenant_conn", return_value=self.connection)
+        template_context = patch.multiple(
+            "core.context_processors",
+            get_tenant_work_types=Mock(return_value=[]),
+            check_is_admin=Mock(return_value=False),
+            get_user_permissions=Mock(return_value=set()),
+        )
+        for mock_patch in (connector, template_context):
+            mock_patch.start()
+            self.addCleanup(mock_patch.stop)
+
+    def upload_photo(self, upload):
+        return self.client.post(
+            self.url,
+            {"action": "upload_photo", "profile_photo": upload},
+            HTTP_ACCEPT="application/json",
+        )
+
+    def test_photo_upload_saves_a_new_url_and_refreshes_the_header(self):
+        first = self.upload_photo(profile_photo_upload())
+        self.assertEqual(first.status_code, 200)
+        second = self.upload_photo(profile_photo_upload())
+        self.assertEqual(second.status_code, 200)
+        self.assertNotEqual(first.json()["photo_url"], second.json()["photo_url"])
+
+        photo_path = self.client.session["profile_photo"]
+        photo_url = default_storage.url(photo_path)
+        self.assertEqual(second.json()["photo_url"], photo_url)
+        self.assertTrue(default_storage.exists(photo_path))
+        self.assertEqual(self.connection.commit.call_count, 2)
+        self.assertEqual(self.cursor.execute.call_args.args[1], (photo_path, 12))
+
+        self.cursor.fetchone.side_effect = [{"profile_photo": photo_path}, None]
+        response = self.client.get(self.url)
+        self.assertContains(response, f'src="{photo_url}"', count=3)
+
+    def test_invalid_upload_keeps_the_current_photo(self):
+        upload = SimpleUploadedFile("avatar.png", b"not an image", content_type="image/png")
+        response = self.upload_photo(upload)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("valid image", response.json()["error"])
+        self.assertEqual(self.client.session["profile_photo"], "profile_photos/previous.png")
+        self.cursor.execute.assert_not_called()
+        self.connection.commit.assert_not_called()
+
+    def test_failed_photo_update_rolls_back_and_removes_the_unsaved_file(self):
+        self.cursor.rowcount = 0
+        response = self.upload_photo(profile_photo_upload())
+
+        self.assertEqual(response.status_code, 400)
+        photo_path = self.cursor.execute.call_args.args[1][0]
+        self.assertFalse(default_storage.exists(photo_path))
+        self.assertEqual(self.client.session["profile_photo"], "profile_photos/previous.png")
+        self.connection.rollback.assert_called_once()
+
+    def test_profile_save_passes_a_null_birth_date_when_the_field_is_blank(self):
+        response = self.client.post(self.url, {"first_name": "Test", "last_name": "User", "dob": ""})
+
+        self.assertRedirects(response, reverse("profile"), fetch_redirect_response=False)
+        update_sql, params = self.cursor.execute.call_args_list[0].args
+        self.assertIn("UPDATE members", update_sql)
+        self.assertIsNone(params[5])
+        self.assertEqual(self.client.session["profile_photo"], "profile_photos/previous.png")
+        self.connection.commit.assert_called_once()
+
+
+def profile_photo_upload():
+    content = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(content, format="PNG")
+    return SimpleUploadedFile("avatar.png", content.getvalue(), content_type="image/png")

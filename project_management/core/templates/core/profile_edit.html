@@ -76,7 +76,31 @@ body {
 }
 
 .photo-input {
-    display: none; /* Hide the default file input */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+}
+
+.photo-input:focus-visible + .btn-upload {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+}
+
+.photo-input:disabled + .btn-upload {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.photo-upload-status {
+    margin: 7px 0 0;
+    font-size: 0.85em;
+    color: var(--theme-text-secondary);
+}
+
+.photo-upload-error, .profile-save-error {
+    color: var(--tl-danger-text, #b91c1c);
 }
 
 .btn {
@@ -156,8 +180,11 @@ body {
 
 <div class="profile-page-container">
 
-    <form class="card profile-header-edit" method="post" enctype="multipart/form-data" action="">
+    {% if error %}<p class="profile-save-error" role="alert">{{ error }}</p>{% endif %}
+
+    <form id="profile-photo-form" class="card profile-header-edit" method="post" enctype="multipart/form-data" action="{% url 'profile_edit' %}">
         {% csrf_token %}
+        <input type="hidden" name="action" value="upload_photo">
         <div class="profile-avatar-edit-group">
             {% if profile.profile_photo %}
                 <img src="{{ MEDIA_URL }}{{ profile.profile_photo }}" alt="Profile Photo" class="profile-avatar" id="avatar-preview">
@@ -166,8 +193,10 @@ body {
             {% endif %}
             <div class="upload-controls">
                 <h6>Change Photo</h6>
-                <input type="file" id="photo-upload" name="profile_photo" class="photo-input" accept="image/*" onchange="previewImage(this)">
+                <input type="file" id="photo-upload" name="profile_photo" class="photo-input" accept="image/*" aria-describedby="photo-upload-status" required>
                 <label for="photo-upload" class="btn btn-upload">Upload New Image</label>
+                <noscript><button type="submit" class="btn btn-upload">Save Photo</button></noscript>
+                <p id="photo-upload-status" class="photo-upload-status" role="status"{% if not photo_message %} hidden{% endif %}>{{ photo_message|default:'' }}</p>
             </div>
         </div>
         <div class="basic-info-display">
@@ -176,10 +205,8 @@ body {
         </div>
     </form>
 
-    <form class="card contact-info-form" method="post" enctype="multipart/form-data" action="">
+    <form class="card contact-info-form" method="post" action="{% url 'profile_edit' %}">
         {% csrf_token %}
-        <!-- Hidden file input to sync photo upload -->
-        <input type="file" id="profile_photo_hidden" name="profile_photo" style="display:none;" accept="image/*">
         <h2 class="card-title">Personal and Contact Information</h2>
         <div class="form-grid">
             <div class="form-group">
@@ -211,7 +238,7 @@ body {
                 <input type="text" id="address" name="address" value="{{ profile.address|default:'' }}" placeholder="City, State, Country">
             </div>
         </div>
-        <h2 class="card-title social-title">Social Profiles</h2>
+        <h2 id="profile-social-links" class="card-title social-title">Social Profiles</h2>
         <div class="form-grid social-grid">
             <div class="form-group">
                 <label for="github_url">GitHub URL</label>
@@ -238,26 +265,50 @@ body {
 </div>
 
 <script>
-// Preview image before upload
-function previewImage(input) {
-    if (input.files && input.files[0]) {
-        var reader = new FileReader();
-        reader.onload = function(e) {
-            document.getElementById('avatar-preview').src = e.target.result;
-        }
-        reader.readAsDataURL(input.files[0]);
-        
-        // Copy the file to the hidden input in the main form
-        var mainFormInput = document.getElementById('profile_photo_hidden');
-        var dataTransfer = new DataTransfer();
-        dataTransfer.items.add(input.files[0]);
-        mainFormInput.files = dataTransfer.files;
-    }
-}
+    (() => {
+        const form = document.getElementById('profile-photo-form');
+        const input = document.getElementById('photo-upload');
+        const status = document.getElementById('photo-upload-status');
 
-// Sync photo upload from header form to main form
-document.getElementById('photo-upload').addEventListener('change', function() {
-    previewImage(this);
-});
+        function showStatus(message, isError = false) {
+            status.classList.toggle('photo-upload-error', isError);
+            status.textContent = message;
+            status.hidden = false;
+        }
+
+        input.addEventListener('change', async () => {
+            if (input.disabled || !input.files.length) return;
+
+            const payload = new FormData(form);
+            input.disabled = true;
+            showStatus('Uploading photo…');
+            try {
+                const response = await fetch(form.getAttribute('action'), {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body: payload
+                });
+                const isJson = response.headers.get('Content-Type')?.includes('application/json');
+                const result = isJson ? await response.json() : {};
+                if (!response.ok || !result.photo_url) {
+                    showStatus(result.error || 'Could not upload the photo. Please try again.', true);
+                    return;
+                }
+
+                document.getElementById('avatar-preview').src = result.photo_url;
+                document.querySelectorAll('[data-profile-avatar]').forEach(avatar => {
+                    avatar.src = result.photo_url;
+                    avatar.hidden = false;
+                });
+                document.querySelectorAll('[data-profile-avatar-initial]').forEach(initial => initial.remove());
+                showStatus('Profile photo updated.');
+            } catch {
+                showStatus('Could not upload the photo. Please try again.', true);
+            } finally {
+                input.value = '';
+                input.disabled = false;
+            }
+        });
+    })();
 </script>
 {% endblock %}
