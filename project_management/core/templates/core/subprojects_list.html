@@ -1,219 +1,133 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}Subprojects — {{ project.name }}{% endblock %}
+
+{% block title %}Subprojects (WBS) &middot; {{ project.name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'core/css/subprojects.css' %}">
+{% endblock %}
 
 {% block content %}
-<div class="mavion-container">
-
-  <div class="top-row d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3 mb-4">
-    <div class="title-block w-100">
-      <div class="title-with-badge d-flex align-items-center gap-3 mb-2 flex-wrap">
-        <h1 class="page-title mb-0">Subprojects (WBS)</h1>
-        <span class="project-badge">{{ project.name }}</span>
-      </div>
-      <p class="text-muted small mb-3">Manage the Work Breakdown Structure for this project. Add subprojects and maintain mapping to MDM/BG codes.</p>
-
-      <form method="get" class="search-form d-flex align-items-center gap-2" role="search">
-        <div class="input-group search-group">
-          <span class="input-icon" aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          </span>
-          <input name="q" class="form-control search-input" placeholder="Search subprojects..." value="{{ q|default:'' }}" aria-label="Search subprojects">
-          <button type="submit" class="btn btn-primary btn-search">Search</button>
+<div class="wbs-page">
+    <header class="wbs-header">
+        <div class="wbs-heading">
+            <nav class="wbs-breadcrumb" aria-label="Project navigation">
+                <a href="{% url 'projects_list' %}">Projects</a>
+                <span class="wbs-breadcrumb-divider" aria-hidden="true">&rsaquo;</span>
+                <span class="wbs-project-name">{{ project.name }}</span>
+            </nav>
+            <h1>Subprojects <span class="wbs-title-qualifier">(WBS)</span></h1>
         </div>
-      </form>
-    </div>
-  </div>
-
-  <div class="projects-card mb-4">
-    <div class="list-grid">
-      {% for s in subprojects %}
-      <div class="list-item d-flex justify-content-between align-items-start">
-        <div class="left">
-          <div class="d-flex align-items-center gap-2 mb-2">
-            <div class="subproject-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H13L11 5H5C3.89543 5 3 5.89543 3 7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-            <div class="item-title fw-semibold">{{ s.name }}</div>
-          </div>
-          <div class="item-meta small text-muted">{{ s.description|default:"add on cursor button"|truncatechars:120 }}</div>
-          <div class="item-sub small text-muted mt-3 d-flex gap-2 flex-wrap">
-            {% if s.mdm_code %}<span class="code-tag code-tag-mdm">MDM: <strong>{{ s.mdm_code }}</strong></span>{% endif %}
-            {% if s.bg_code %}<span class="code-tag code-tag-bg">BG: <strong>{{ s.bg_code }}</strong></span>{% endif %}
-            {% if not s.mdm_code and not s.bg_code %}<span class="code-tag code-tag-empty">No codes mapped</span>{% endif %}
-          </div>
-        </div>
-
-        <div class="right text-end d-flex flex-column align-items-end">
-          <div class="small text-muted mb-3 date-badge">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" class="me-1" style="vertical-align: middle;">
-              <rect x="3" y="4" width="18" height="18" rx="2" stroke="currentColor" stroke-width="2"/>
-              <path d="M16 2v4M8 2v4M3 10h18" stroke="currentColor" stroke-width="2"/>
+        <a class="wbs-button wbs-button-primary" href="{% url 'subproject_create' project.id %}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
-            {{ s.created_at|date:"d M Y"|default:"—" }}
-          </div>
-          <div class="btn-row d-flex gap-2">
-            <a href="{% url 'subproject_edit' project.id s.id %}" class="btn btn-sm action-icon-btn action-edit" title="Edit Subproject">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </a>
-            <a href="{% url 'task_board' %}?project_id={{ project.id }}&subproject_id={{ s.id }}" class="btn btn-sm action-icon-btn action-nav" title="View Tasks">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path d="M12 2L2 7l10 5 10-5-10-5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </a>
-          </div>
-        </div>
-      </div>
-      {% empty %}
-      <div class="list-empty text-center text-muted py-6">
-        <div class="empty-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12 11v6M9 14h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <div class="fw-semibold mt-3 mb-1 text-dark">No subprojects yet</div>
-        <div class="small">Click <a href="{% url 'subproject_create' project.id %}">Add Subproject</a> to create the first Work Breakdown Structure item.</div>
-      </div>
-      {% endfor %}
-    </div>
-    <div class="d-flex justify-content-center" style="margin-top:32px;">
-      <a href="{% url 'subproject_create' project.id %}" class="btn btn-primary btn-create d-flex align-items-center">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="me-2" aria-hidden><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-        Add Subproject
-      </a>
-    </div>
-  </div>
+            Add subproject
+        </a>
+    </header>
 
-  {% if pages|default:0 > 1 %}
-  <nav aria-label="Subprojects pagination" class="d-flex justify-content-center">
-    <ul class="pagination mavion-pagination">
-      {% if page > 1 %}
-      <li class="page-item"><a class="page-link" href="?page={{ page|add:-1 }}{% if q %}&q={{ q }}{% endif %}">Previous</a></li>
-      {% endif %}
-      {% for i in page_range %}
-      <li class="page-item {% if i == page %}active{% endif %}"><a class="page-link" href="?page={{ i }}{% if q %}&q={{ q }}{% endif %}">{{ i }}</a></li>
-      {% endfor %}
-      {% if page < pages %}
-      <li class="page-item"><a class="page-link" href="?page={{ page|add:1 }}{% if q %}&q={{ q }}{% endif %}">Next</a></li>
-      {% endif %}
-    </ul>
-  </nav>
-  {% endif %}
+    <section class="wbs-register" aria-label="Subproject list">
+        <div class="wbs-toolbar">
+            {% with count=subprojects|length %}
+                <p class="wbs-result-count"><strong>{{ count }}</strong> {% if q %}matching {% endif %}subproject{{ count|pluralize }}</p>
+            {% endwith %}
+            <form method="get" action="{% url 'subprojects_list' project.id %}" class="wbs-search" role="search" aria-label="Subproject search">
+                <div class="wbs-search-field">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6" stroke="currentColor" stroke-width="2"/>
+                        <path d="m21 21-5.5-5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    <input name="q" type="search" value="{{ q }}" placeholder="Search subprojects" aria-label="Search subprojects">
+                </div>
+                <button type="submit" class="wbs-button wbs-button-secondary">Search</button>
+                {% if q %}
+                    <a class="wbs-clear-search" href="{% url 'subprojects_list' project.id %}" aria-label="Clear subproject search">Clear</a>
+                {% endif %}
+            </form>
+        </div>
 
+        {% if subprojects %}
+            <table class="wbs-table" role="table" aria-label="Subprojects, mapping codes, and creation dates">
+                <colgroup>
+                    <col class="wbs-col-name">
+                    <col class="wbs-col-codes">
+                    <col class="wbs-col-date">
+                    <col class="wbs-col-actions">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th scope="col">Subproject</th>
+                        <th scope="col">MDM/BG codes</th>
+                        <th scope="col">Created</th>
+                        <th scope="col" class="wbs-actions-heading">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in subprojects %}
+                        <tr>
+                            <th scope="row" class="wbs-subproject-cell">
+                                <div class="wbs-record">
+                                    <span class="wbs-record-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                            <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                                        </svg>
+                                    </span>
+                                    <div class="wbs-record-copy">
+                                        <span class="wbs-record-name">{{ s.name }}</span>
+                                        {% if s.description %}
+                                            <p class="wbs-record-description" title="{{ s.description }}">{{ s.description|truncatechars:120 }}</p>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </th>
+                            <td class="wbs-codes-cell">
+                                <span class="wbs-mobile-label" aria-hidden="true">MDM/BG codes</span>
+                                {% if s.mdm_code or s.bg_code %}
+                                    <div class="wbs-code-list">
+                                        {% if s.mdm_code %}
+                                            <span class="wbs-code wbs-code-mdm"><span class="wbs-code-type">MDM</span><span>{{ s.mdm_code }}</span></span>
+                                        {% endif %}
+                                        {% if s.bg_code %}
+                                            <span class="wbs-code wbs-code-bg"><span class="wbs-code-type">BG</span><span>{{ s.bg_code }}</span></span>
+                                        {% endif %}
+                                    </div>
+                                {% else %}
+                                    <span class="wbs-unmapped">No codes mapped</span>
+                                {% endif %}
+                            </td>
+                            <td class="wbs-date-cell">
+                                <span class="wbs-mobile-label" aria-hidden="true">Created</span>
+                                {% if s.created_at %}
+                                    <time datetime="{{ s.created_at|date:'Y-m-d' }}">{{ s.created_at|date:"j M Y" }}</time>
+                                {% else %}
+                                    <span aria-label="No creation date">&mdash;</span>
+                                {% endif %}
+                            </td>
+                            <td class="wbs-actions-cell">
+                                <div class="wbs-row-actions">
+                                    <a class="wbs-row-action" href="{% url 'subproject_edit' project.id s.id %}" aria-label="Edit {{ s.name }}">Edit</a>
+                                    <a class="wbs-row-action wbs-row-action-board" href="{% url 'task_board' %}?project_id={{ project.id }}&amp;subproject_id={{ s.id }}">Task board <span aria-hidden="true">&rarr;</span></a>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <div class="wbs-empty">
+                <span class="wbs-record-icon wbs-empty-icon">
+                    <svg width="25" height="25" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                {% if q %}
+                    <h2>No matching subprojects</h2>
+                    <p>Try a different search term or clear the search.</p>
+                {% else %}
+                    <h2>No subprojects yet</h2>
+                    <p>Add a subproject to organize work for {{ project.name }}.</p>
+                {% endif %}
+            </div>
+        {% endif %}
+    </section>
 </div>
-
-<style>
- /* Consolidated clean style block */
-.mavion-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 36px 24px;
-  background: #f6f8fb;
-  min-height: 100vh;
-  color: #223;
-}
-
-.title-with-badge { display:flex; align-items:center; gap:12px; }
-.page-title { font-size:28px; font-weight:700; margin:0; color:#0b2447; }
-.project-badge { background:#0b66c2; color:#fff; padding:6px 12px; border-radius:8px; font-weight:600; font-size:0.95rem; }
-.title-block p { margin-top:6px; margin-bottom:14px; color:#566678; font-size:0.95rem; }
-
-.search-group { display:flex; align-items:center; gap:6px; background:#fff; border:1px solid #e6ebf2; padding:6px; border-radius:10px; box-shadow:0 2px 6px rgba(15,23,42,0.04); }
-.input-icon { padding:8px; color:#98a3b3; }
-.search-input { border:0; padding:10px 8px; min-width:280px; font-size:0.95rem; color:#1f2d3d; background:transparent; }
-.search-input:focus{ outline:none; }
-.btn-search { background:#0b66c2; color:#fff; border-radius:8px; padding:8px 14px; border:0; font-weight:600; }
-.btn-search:hover { background:#095bb0; }
-
-.btn-create { padding:10px 18px; border-radius:10px; background:#0aa36b; color:#fff; font-weight:700; box-shadow:0 6px 18px rgba(10,163,107,0.12); border:0; }
-.btn-create:hover { background:#08905a; }
-
-.list-grid { display:flex; flex-direction:column; gap:16px; }
-.list-item { background:#fff; border-radius:12px; padding:18px; display:flex; justify-content:space-between; align-items:flex-start; border:1px solid #e6ebf2; box-shadow:0 6px 18px rgba(22,32,44,0.04); }
-.list-item:hover { transform:translateY(-4px); box-shadow:0 14px 36px rgba(22,32,44,0.06); }
-
-.left { display:flex; flex-direction:column; gap:8px; max-width:75%; }
-.subproject-icon { width:44px; height:44px; border-radius:8px; background:#eef5fb; color:#0b66c2; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
-.item-title { font-weight:700; color:#0b2447; font-size:1.05rem; }
-.item-meta { color:#556778; font-size:0.95rem; line-height:1.5; max-width:680px; }
-
-.item-sub { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-.code-tag { background:#f4f7fb; padding:6px 10px; border-radius:8px; font-size:0.85rem; color:#324155; border:1px solid #e6ebf2; font-weight:600; }
-.code-tag-mdm { background:#eef6ff; border-color:#d9e9ff; color:#083b74; }
-.code-tag-bg { background:#eefaf3; border-color:#dff3e6; color:#0b5d36; }
-.code-tag-empty { background:#fff8f0; border-color:#ffe8c6; color:#9a5c00; }
-
-.right { display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
-.date-badge { background:#fff; padding:6px 10px; border-radius:8px; font-size:0.85rem; color:#647384; border:1px solid #e9eef6; }
-
-.btn-row { display:flex; gap:8px; }
-.action-icon-btn { width:44px; height:36px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid transparent; background:#fff; color:#314358; box-shadow:0 4px 10px rgba(16,24,40,0.03); }
-.action-icon-btn svg { stroke:currentColor; }
-.action-edit { border-color:#d6e8ff; background:#eef6ff; color:#083b74; }
-.action-edit:hover { background:#e1f0ff; }
-.action-nav { border-color:#dff3e6; background:#f2fbf6; color:#0b5d36; }
-.action-nav:hover { background:#e8fbef; }
-
-.list-empty { text-align:center; padding:60px 40px; border-radius:12px; background:#fff; border:1px solid #e6ebf2; box-shadow:0 8px 20px rgba(16,24,40,0.04); }
-.empty-icon { width:72px; height:72px; border-radius:12px; background:#eef5fb; display:inline-flex; align-items:center; justify-content:center; color:#0b66c2; margin:0 auto 10px; }
-.list-empty .fw-semibold { font-size:1.2rem; color:#0b2447; }
-.list-empty a { color:#0b66c2; font-weight:600; }
-
-.mavion-pagination .page-link { min-width:44px; height:40px; border-radius:8px; border:1px solid #e9eef6; background:#fff; color:#4e6577; display:inline-flex; align-items:center; justify-content:center; }
-.mavion-pagination .page-item.active .page-link { background:#0b66c2; color:#fff; border-color:#0b66c2; box-shadow:0 8px 20px rgba(11,102,194,0.12); }
-
-@media (max-width:767px) {
-  .mavion-container { padding:20px 14px; }
-  .page-title { font-size:20px; }
-  .search-input { min-width:unset; width:100%; }
-  .list-item { flex-direction:column; align-items:stretch; }
-  .left { max-width:100%; }
-  .right { flex-direction:row; justify-content:space-between; align-items:center; width:100%; }
-  .btn-create { width:100%; }
-}
-
-/* ===== DARK MODE ===== */
-[data-theme="dark"] .mavion-container { background: var(--theme-bg) !important; color: var(--theme-text) !important; }
-[data-theme="dark"] .page-title { color: var(--theme-text) !important; }
-[data-theme="dark"] .title-block p { color: var(--theme-text-secondary) !important; }
-[data-theme="dark"] .search-group {
-  background: var(--theme-surface) !important;
-  border-color: var(--theme-border) !important;
-}
-[data-theme="dark"] .search-input { color: var(--theme-text) !important; }
-[data-theme="dark"] .input-icon { color: var(--theme-text-muted) !important; }
-[data-theme="dark"] .list-item {
-  background: var(--theme-surface) !important;
-  border-color: var(--theme-border) !important;
-  box-shadow: var(--theme-shadow-md) !important;
-}
-[data-theme="dark"] .item-title { color: var(--theme-text) !important; }
-[data-theme="dark"] .item-meta { color: var(--theme-text-secondary) !important; }
-[data-theme="dark"] .subproject-icon { background: rgba(59,130,246,0.15) !important; color: #60a5fa !important; }
-[data-theme="dark"] .code-tag { background: var(--theme-bg-secondary) !important; border-color: var(--theme-border) !important; color: var(--theme-text-secondary) !important; }
-[data-theme="dark"] .code-tag-mdm { background: rgba(59,130,246,0.12) !important; border-color: rgba(59,130,246,0.25) !important; color: #60a5fa !important; }
-[data-theme="dark"] .code-tag-bg { background: rgba(16,185,129,0.12) !important; border-color: rgba(16,185,129,0.25) !important; color: #34d399 !important; }
-[data-theme="dark"] .code-tag-empty { background: rgba(245,158,11,0.12) !important; border-color: rgba(245,158,11,0.25) !important; color: #fbbf24 !important; }
-[data-theme="dark"] .date-badge { background: var(--theme-bg-secondary) !important; border-color: var(--theme-border) !important; color: var(--theme-text-muted) !important; }
-[data-theme="dark"] .action-edit { background: rgba(59,130,246,0.12) !important; border-color: rgba(59,130,246,0.25) !important; color: #60a5fa !important; }
-[data-theme="dark"] .action-nav { background: rgba(16,185,129,0.12) !important; border-color: rgba(16,185,129,0.25) !important; color: #34d399 !important; }
-[data-theme="dark"] .list-empty {
-  background: var(--theme-surface) !important;
-  border-color: var(--theme-border) !important;
-}
-[data-theme="dark"] .list-empty .fw-semibold { color: var(--theme-text) !important; }
-[data-theme="dark"] .empty-icon { background: rgba(59,130,246,0.15) !important; color: #60a5fa !important; }
-[data-theme="dark"] .mavion-pagination .page-link {
-  background: var(--theme-surface) !important;
-  border-color: var(--theme-border) !important;
-  color: var(--theme-text-secondary) !important;
-}
-</style>
 {% endblock %}
