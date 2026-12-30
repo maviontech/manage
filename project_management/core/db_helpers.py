@@ -19,7 +19,7 @@ Recommended (context-managed):
 
 Notes:
  - This tries to resolve tenant credentials from request.session first (same keys your older code uses).
- - If session does not contain the DB info, it attempts to resolve by host or from the central clients_master table using the Django default DB.
+ - If session does not contain the DB info, it looks up the tenant in the MySQL clients_master table.
  - Caches connections per-thread to reduce overhead. If you run in async or green-thread environment, adapt caching strategy.
 """
 
@@ -28,12 +28,13 @@ import time
 import pymysql
 import pymysql.cursors
 from django.conf import settings
-from django.db import connection as default_connection
 from django.http import HttpRequest
 import contextlib
 import logging
 from typing import Optional, List, Dict, Any, Union
 from django.db import connections, connection as default_connection
+
+from .db_connector import get_master_connection
 
 logger = logging.getLogger('utility')
 
@@ -139,33 +140,25 @@ def _get_thread_cache():
     return _tlocal.tenant_cache
 
 
-def _get_tenant_row_from_master(tenant_key):
-    """
-    Query central clients_master table on default Django DB for tenant credential row.
-    Adjust the SELECT columns if your clients_master uses different names.
-
-    Expected columns: db_name, db_host, db_user, db_password, db_port (optional), domain_postfix or client_name
-    """
+def get_tenant_from_master(tenant_key):
+    """Look up a tenant by registry ID, database name, domain, or client name."""
     if not tenant_key:
         return None
 
-    # Try several matching columns: domain_postfix, db_name, client_name
-    q = """
-        SELECT id, client_name, domain_postfix, db_name, db_host, db_user, db_password
-        FROM clients_master
-        WHERE domain_postfix = %s OR db_name = %s OR client_name = %s
-        LIMIT 1
-    """
-    with default_connection.cursor() as cur:
-        cur.execute(q, [tenant_key, tenant_key, tenant_key])
-        row = cur.fetchone()
-        if not row:
-            return None
-        cols = [c[0] for c in cur.description]
-        result = dict(zip(cols, row))
-        # Add default port if not present
-        result['db_port'] = 3306
-        return result
+    with get_master_connection() as conn, conn.cursor() as cur:
+        if isinstance(tenant_key, int):
+            cur.execute("SELECT * FROM clients_master WHERE id = %s", (tenant_key,))
+        else:
+            domain = "@" + tenant_key.lstrip("@")
+            cur.execute(
+                """
+                SELECT * FROM clients_master
+                WHERE domain_postfix IN (%s, %s) OR db_name = %s OR client_name = %s
+                LIMIT 1
+                """,
+                (tenant_key, domain, tenant_key, tenant_key),
+            )
+        return cur.fetchone()
 
 
 def resolve_tenant_key_from_request(request: HttpRequest):
@@ -249,11 +242,11 @@ def resolve_tenant_credentials(request: HttpRequest = None, tenant_key: str = No
         tenant_key = resolve_tenant_key_from_request(request)
 
     if tenant_key:
-        tenant_row = _get_tenant_row_from_master(tenant_key)
+        tenant_row = get_tenant_from_master(tenant_key)
         if tenant_row:
             return {
-                "host": tenant_row.get("db_host") or "127.0.0.1",
-                "port": int(tenant_row.get("db_port") or 3306),
+                "host": tenant_row.get("db_host") or settings.MYSQL_ADMIN_HOST,
+                "port": int(tenant_row.get("db_port") or settings.MYSQL_ADMIN_PORT),
                 "user": tenant_row.get("db_user"),
                 "password": tenant_row.get("db_password"),
                 "database": tenant_row.get("db_name"),

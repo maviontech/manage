@@ -1,9 +1,7 @@
 # auth.py
-import os
-import pymysql
 import logging
 import bcrypt
-from core.db_connector import get_connection_from_config
+from core.db_connector import get_master_connection, get_tenant_connection
 
 # Try to use Django's check_password if available (helps support Django-formatted hashes)
 try:
@@ -13,27 +11,6 @@ except Exception:
     django_check_password = None
     HAS_DJANGO_HASHERS = False
 logger = logging.getLogger('project_management')
-# MASTER DB connection config read from environment (or you can hardcode)
-def _admin_cfg(name, default):
-    """Resolve a master-DB setting: Django settings first (current source of
-    truth), then environment (for a future .env switch), then a safe default."""
-    try:
-        from django.conf import settings as _dj
-        val = getattr(_dj, name, None)
-    except Exception:
-        val = None
-    if val is None or val == '':
-        val = os.environ.get(name)
-    return val if val not in (None, '') else default
-
-MASTER_DB_CONFIG = {
-    'db_engine': 'mysql',
-    'db_host': _admin_cfg('MYSQL_ADMIN_HOST', '127.0.0.1'),
-    'db_port': int(_admin_cfg('MYSQL_ADMIN_PORT', 3306)),
-    'db_user': _admin_cfg('MYSQL_ADMIN_USER', 'root'),
-    'db_password': _admin_cfg('MYSQL_ADMIN_PWD', 'root'),
-    'db_name': _admin_cfg('MASTER_DB_NAME', 'master_db'),
-}
 
 def hash_password(plain_password: str) -> str:
     """
@@ -105,43 +82,21 @@ def check_password(plain_password: str, stored_hash: str):
     return False, False
 
 def identify_tenant_by_email(email: str):
-    postfix = email.split('@')[-1]
-    conn = pymysql.connect(
-        host=MASTER_DB_CONFIG['db_host'],
-        port=MASTER_DB_CONFIG['db_port'],
-        user=MASTER_DB_CONFIG['db_user'],
-        password=MASTER_DB_CONFIG['db_password'],
-        database=MASTER_DB_CONFIG['db_name'],
-        cursorclass=pymysql.cursors.DictCursor,
-        autocommit=True
-    )
-    cur = conn.cursor()
-    cur.execute("SELECT * FROM clients_master WHERE domain_postfix = %s", ('@' + postfix,))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    return row  # None or dict with client metadata
+    postfix = email.rsplit("@", 1)[-1].lower()
+    with get_master_connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM clients_master WHERE domain_postfix = %s", ("@" + postfix,))
+        return cur.fetchone()
+
 
 def authenticate(email: str, password: str, tenant_ident: dict):
     """
     tenant_ident is a dict from identify_tenant_by_email (must contain db_name, db_user, db_password, db_host, db_port)
     Returns user dict or None
     """
-    # Build tenant connection config. If master stored db_user/password, use them;
-    # else, tenant_ident might only have db_name and we assume tenant user exists with same credentials (not recommended).
-    conn_conf = {
-        'db_engine': 'mysql',
-        'db_name': tenant_ident.get('db_name'),
-        'db_host': tenant_ident.get('db_host') or MASTER_DB_CONFIG['db_host'],
-        'db_port': tenant_ident.get('db_port') or MASTER_DB_CONFIG['db_port'],
-        'db_user': tenant_ident.get('db_user'),
-        'db_password': tenant_ident.get('db_password')
-    }
-    # If tenant DB user/password not present in master row, fail early
-    if not conn_conf['db_user'] or not conn_conf['db_password']:
+    if not tenant_ident.get("db_user") or not tenant_ident.get("db_password"):
         raise RuntimeError("Tenant DB credentials not present for tenant; run initializer to provision them.")
 
-    conn = get_connection_from_config(conn_conf)
+    conn = get_tenant_connection(tenant_ident)
     cur = conn.cursor()
     cur.execute("SELECT id, email, full_name, password_hash, role, is_active FROM users WHERE email = %s", (email,))
     row = cur.fetchone()

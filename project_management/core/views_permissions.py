@@ -5,12 +5,7 @@ from django.urls import reverse
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.http import require_POST
 from django.http import HttpResponseForbidden, JsonResponse
-import pymysql
-import secrets
 from .rbac import has_permission, require_permission
-from .auth import hash_password, check_password
-from django.utils import timezone
-from datetime import timedelta
 
 # Helper: tenant connection
 from .db_helpers import get_tenant_conn
@@ -171,98 +166,6 @@ def change_password_page(request):
 
     return render(request, 'core/change_password.html', {})
 
-
-
-# --- Password Reset Request ---
-def password_reset_request(request):
-    if request.method == 'POST':
-        email = request.POST.get('email')
-        conn = get_tenant_conn(request)
-        cur = conn.cursor()
-        cur.execute("SELECT id FROM users WHERE email=%s", (email,))
-        row = cur.fetchone()
-        if not row:
-            # Don't reveal whether user exists
-            messages.success(request, "If that email exists, we sent a reset link.")
-            cur.close()
-            conn.close()
-            return redirect('password_reset_request')
-        user_id = row['id']
-
-        # create token
-        token = secrets.token_urlsafe(32)
-        expires_at = timezone.now() + timedelta(hours=1)
-        cur.execute("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (%s,%s,%s)", (user_id, token, expires_at))
-        conn.commit()
-        
-        # Build reset link
-        reset_link = request.build_absolute_uri(reverse('password_reset_confirm') + f"?token={token}")
-        
-        # Send email
-        try:
-            from django.core.mail import send_mail
-            from django.conf import settings
-            
-            send_mail(
-                subject='Password Reset Request - Trackline',
-                message=f'Click the link below to reset your password:\n\n{reset_link}\n\nThis link will expire in 1 hour.',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[email],
-                fail_silently=False,
-            )
-            print(f"[reset] Password reset email sent to {email}")
-        except Exception as e:
-            print(f"[reset] Failed to send email: {e}")
-            print(f"[reset] Password reset link for {email}: {reset_link}")
-        
-        cur.close()
-        conn.close()
-        messages.success(request, "If that email exists, we sent a reset link.")
-        return redirect('password_reset_request')
-    return render(request, 'core/password_reset_request.html', {})
-
-# --- Password Reset Confirm (via token) ---
-def password_reset_confirm(request):
-    token = request.GET.get('token') or request.POST.get('token')
-    if request.method == 'POST':
-        token = request.POST.get('token')
-        new_pw = request.POST.get('new_password')
-        confirm = request.POST.get('confirm_password')
-        if new_pw != confirm:
-            messages.error(request, "Passwords mismatch.")
-            return redirect(request.path + f"?token={token}")
-        conn = get_tenant_conn(request)
-        cur = conn.cursor()
-        cur.execute("SELECT id, user_id, expires_at, used FROM password_reset_tokens WHERE token=%s", (token,))
-        row = cur.fetchone()
-        if not row:
-            messages.error(request, "Invalid token.")
-            cur.close()
-            conn.close()
-            return redirect('password_reset_request')
-        if row['used']:
-            messages.error(request, "Token already used.")
-            cur.close()
-            conn.close()
-            return redirect('password_reset_request')
-        if row['expires_at'] < timezone.now():
-            messages.error(request, "Token expired.")
-            cur.close()
-            conn.close()
-            return redirect('password_reset_request')
-
-        # update password
-        new_hash = hash_password(new_pw)
-        cur.execute("UPDATE users SET password_hash=%s WHERE id=%s", (new_hash, row['user_id']))
-        cur.execute("UPDATE password_reset_tokens SET used=1 WHERE id=%s", (row['id'],))
-        conn.commit()
-        cur.close()
-        conn.close()
-        messages.success(request, "Password reset successful. Please login.")
-        return redirect('login')
-
-    # GET: show form if token valid (optional: don't expose)
-    return render(request, 'core/password_reset_confirm.html', {'token': token})
 
 
 # --- Roles & Permissions page (list & edit) ---

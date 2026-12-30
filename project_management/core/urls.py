@@ -23,8 +23,8 @@ urlpatterns = [
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('user-dashboard/', views.user_dashboard_view, name='user_dashboard'),
     path('new_tenant/', views_tenants.new_tenant_view, name='new_tenant'),
-    path("password-reset/", views_passwordreset.password_reset_request_view, name="password_reset_request"),
-    path("password-reset/confirm/", views_passwordreset.password_reset_confirm_view, name="password_reset_confirm"),
+    path("password-reset/", views_passwordreset.password_reset_request_view),
+    path("password-reset/confirm/", views_passwordreset.password_reset_confirm_view),
     path('projects/', projects.projects_list, name='projects_list'),
     path('projects/create/', projects.project_create, name='project_create'),
     path('projects/<int:project_id>/configure/', projects.project_configure, name='project_configure'),
@@ -108,8 +108,8 @@ urlpatterns = [
     path('tasks/api/project-work-types/', views_tasks.api_get_project_work_types, name='api_project_work_types'),
 
     path('settings/change-password/', vp.change_password_page, name='change_password'),
-    path('settings/password-reset/', vp.password_reset_request, name='password_reset_request'),
-    path('settings/password-reset/confirm/', vp.password_reset_confirm, name='password_reset_confirm'),
+    path('settings/password-reset/', views_passwordreset.password_reset_request_view, name='password_reset_request'),
+    path('settings/password-reset/confirm/', views_passwordreset.password_reset_confirm_view, name='password_reset_confirm'),
 
     path('settings/roles/', vp.roles_page, name='roles_page'),
     path('settings/roles/save/', vp.roles_save, name='roles_save'),

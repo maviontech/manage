@@ -1,14 +1,21 @@
 import time
 from io import BytesIO
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
+from urllib.parse import urlsplit
 
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.messages.storage.cookie import CookieStorage
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core import mail
 from django.http import HttpResponse
-from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import resolve, reverse
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import TextBlock
 
+from core.auth import check_password
+from core.db_helpers import resolve_tenant_credentials
 from core.middleware import SessionTimeoutMiddleware
 from core.views_tasks import (
     combine_bug_description,
@@ -226,3 +233,127 @@ class TaskCreateAuthRedirectTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, '/')
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies",
+)
+class PasswordResetTests(SimpleTestCase):
+    email = "user@example.com"
+    password = "Example-password-42"
+    tenant = {
+        "id": 5,
+        "domain_postfix": "@example.com",
+        "db_name": "tenant_example",
+        "db_user": "example_user",
+    }
+
+    def setUp(self):
+        self.master = MagicMock()
+        self.master.__enter__.return_value = self.master
+        self.master_cursor = self.master.cursor.return_value.__enter__.return_value
+        self.master_cursor.fetchone.return_value = self.tenant
+        self.tenant_db = MagicMock()
+        self.tenant_db.__enter__.return_value = self.tenant_db
+        self.tenant_cursor = self.tenant_db.cursor.return_value.__enter__.return_value
+
+        connect = patch("core.db_connector.pymysql.connect", side_effect=self.connect_mysql)
+        connect.start()
+        self.addCleanup(connect.stop)
+
+    def connect_mysql(self, **options):
+        connections = {settings.MASTER_DB_NAME: self.master, self.tenant["db_name"]: self.tenant_db}
+        return connections[options["database"]]
+
+    def test_reset_page_shows_only_one_notice_and_clears_it_after_display(self):
+        url = reverse("password_reset_request")
+        reset_notice = "If that email exists, we sent a reset link."
+        change_notice = "Your password has been changed."
+        storage = CookieStorage(RequestFactory().get(url))
+        storage.add(messages.SUCCESS, change_notice)
+        storage.add(messages.SUCCESS, reset_notice)
+        storage.add(messages.SUCCESS, reset_notice)
+        cookie_response = HttpResponse()
+        storage.update(cookie_response)
+        self.client.cookies.update(cookie_response.cookies)
+        self.tenant_cursor.fetchone.return_value = None
+
+        self.client.post(url, {"email": self.email})
+        self.client.post(url, {"email": self.email})
+        response = self.client.get(url)
+
+        self.assertContains(response, reset_notice, count=1)
+        self.assertNotContains(response, change_notice)
+        self.assertNotContains(self.client.get(url), reset_notice)
+
+    def test_emailed_link_updates_password_in_a_fresh_browser(self):
+        self.tenant_cursor.fetchone.return_value = {"id": 12}
+        response = self.client.post(reverse("password_reset_request"), {"email": self.email}, follow=True)
+
+        self.assertContains(response, "If that email exists, we sent a reset link.")
+        self.assertEqual(mail.outbox[0].to, [self.email])
+        self.assertEqual(self.master_cursor.execute.call_args.args[1], ("@example.com",))
+        insert_sql, insert_params = self.tenant_cursor.execute.call_args.args
+        self.assertIn("INSERT INTO password_reset_tokens", insert_sql)
+        self.assertEqual(insert_params[0], 12)
+
+        link = urlsplit(mail.outbox[0].body.splitlines()[-1])
+        self.assertEqual(link.path, reverse("password_reset_confirm"))
+        browser = Client()
+        form = browser.get(f"{link.path}?{link.query}")
+        self.assertContains(form, 'name="token"')
+        self.assertNotContains(form, 'name="email"')
+
+        self.tenant_cursor.fetchone.return_value = {"id": 21, "user_id": 12, "email": self.email}
+        response = browser.post(
+            link.path,
+            {"token": form.context["token"], "password": self.password, "confirm": self.password},
+        )
+
+        self.assertContains(response, "Password reset successful.")
+        self.assertEqual(self.master_cursor.execute.call_args.args[1], (self.tenant["id"],))
+        lookup, update_password, consume_token = self.tenant_cursor.execute.call_args_list[-3:]
+        self.assertIn("expires_at > UTC_TIMESTAMP()", lookup.args[0])
+        self.assertIn("FOR UPDATE", lookup.args[0])
+        self.assertEqual(lookup.args[1], (insert_params[1],))
+        password_hash, user_id = update_password.args[1]
+        self.assertEqual(user_id, 12)
+        self.assertEqual(check_password(self.password, password_hash), (True, False))
+        self.assertEqual(consume_token.args[1], (21,))
+        self.tenant_db.begin.assert_called_once()
+        self.tenant_db.commit.assert_called_once()
+
+    def test_legacy_link_uses_work_email_when_the_browser_has_no_session(self):
+        self.tenant_cursor.fetchone.return_value = {"id": 21, "user_id": 12, "email": self.email}
+        link = f"{reverse('password_reset_confirm')}?token={'A' * 43}"
+
+        self.assertContains(self.client.get(link), 'name="email"')
+        with patch("core.views_passwordreset.hash_password", return_value="fixture-hash"):
+            response = self.client.post(
+                link,
+                {"email": self.email, "new_password": self.password, "confirm_password": self.password},
+            )
+
+        self.assertContains(response, "Password reset successful.")
+        self.assertEqual(self.master_cursor.execute.call_args.args[1], ("@example.com",))
+        self.tenant_db.commit.assert_called_once()
+
+    def test_unavailable_token_displays_an_error_without_updating_the_user(self):
+        self.tenant_cursor.fetchone.return_value = None
+        response = self.client.post(
+            reverse("password_reset_confirm"),
+            {"token": "A" * 43, "email": self.email, "password": self.password, "confirm": self.password},
+            follow=True,
+        )
+
+        self.assertContains(response, "This reset link is invalid, expired, or has already been used.")
+        self.tenant_cursor.execute.assert_called_once()
+        self.tenant_db.commit.assert_not_called()
+
+    def test_tenant_credentials_fall_back_to_the_mysql_registry(self):
+        credentials = resolve_tenant_credentials(tenant_key=self.tenant["db_name"])
+
+        self.assertEqual(credentials["database"], self.tenant["db_name"])
+        self.assertEqual(credentials["user"], self.tenant["db_user"])
+        self.master_cursor.execute.assert_called_once()

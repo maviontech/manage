@@ -1,219 +1,178 @@
-# views.py
-from django.shortcuts import render, redirect
-from django.urls import reverse
+import logging
+import re
+import secrets
+from urllib.parse import urlencode
+
+import pymysql
 from django.conf import settings
-from django.http import HttpResponse, HttpResponseBadRequest
 from django.core import signing
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
-from django.utils import timezone
+from django.core.validators import validate_email
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
-import datetime
 
-# Token config
-RESET_TOKEN_SALT = "mavion_password_reset_salt_v1"
-RESET_TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24  # 24 hours
+from .auth import hash_password, identify_tenant_by_email
+from .db_connector import get_tenant_connection
+from .db_helpers import get_tenant_from_master
 
-#
-# --- Helper stubs you MUST adapt to your project ---
-#
-def get_user_by_email(email):
-    """
-    Replace with lookup against your user database.
-    Should return a user-like object or None. Minimal contract:
-      - user.email
-      - user.get_domain() or user.email.split('@')[1]
-      - optionally: user.last_login
-    If you use Django's auth User model, this could be:
-      from django.contrib.auth import get_user_model
-      User = get_user_model()
-      return User.objects.filter(email__iexact=email).first()
-    """
-    # TODO: Replace with real lookup.
-    return None
 
-def authenticate_user(email, password):
-    """
-    Replace with your authentication check.
-    Return True if credentials are valid for given email, else False.
-    If using Django auth:
-      from django.contrib.auth import authenticate
-      user = authenticate(request=None, username=email, password=password)
-      return user is not None
-    """
-    # TODO: Replace with real auth.
-    return False
+logger = logging.getLogger("project_management")
 
-def set_user_password(user, new_password):
-    """
-    Replace with code to persist new password for user.
-    If using Django's auth User model:
-      user.set_password(new_password); user.save()
-    """
-    # TODO: persist password change.
-    return
+RESET_TOKEN_SALT = "core.password_reset"
+RESET_TOKEN_MAX_AGE = 3600
+LEGACY_TOKEN_PATTERN = re.compile(r"[a-zA-Z0-9_-]{43}")
+RESET_REQUEST_TEMPLATE = "core/password_reset_request.html"
+RESET_CONFIRM_TEMPLATE = "core/password_reset_confirm.html"
+RESET_REQUEST_FEEDBACK_KEY = "password_reset_request_feedback"
 
-def build_reset_url(request, email):
-    """
-    Create signed token and build a full URL to password_reset_confirm.
-    """
-    ts = timezone.now().timestamp()
-    payload = {"email": email, "ts": int(ts)}
-    token = signing.dumps(payload, salt=RESET_TOKEN_SALT)
-    # Use reverse to build relative URL, then make absolute
-    rel = reverse("password_reset_confirm") + f"?token={token}"
-    host = request.get_host()
-    scheme = "https" if request.is_secure() else "http"
-    return f"{scheme}://{host}{rel}"
 
-def verify_reset_token(token):
-    """
-    Return (email) if token valid and not expired, else return None.
-    """
-    try:
-        payload = signing.loads(token, salt=RESET_TOKEN_SALT, max_age=RESET_TOKEN_MAX_AGE_SECONDS)
-        email = payload.get("email")
-        return email
-    except signing.BadSignature:
-        return None
-    except signing.SignatureExpired:
-        return None
+def _create_reset_token(tenant, email):
+    with get_tenant_connection(tenant) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT id FROM users WHERE email = %s", (email,))
+        user = cursor.fetchone()
+        if not user:
+            return None
 
-def send_reset_email(to_email, reset_url):
-    """
-    Replace or configure your email sending here.
-    This uses Django's send_mail configured via settings.EMAIL_BACKEND.
-    """
-    subject = "Reset your MavionTech password"
-    message = f"Hi,\n\nA request was received to reset your password. Click the link below to set a new password (link valid for 24 hours):\n\n{reset_url}\n\nIf you didn't request this, ignore this email.\n\nRegards,\nMavionTech"
-    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@{host}".format(host=getattr(settings, "DEFAULT_HOST", "example.com")))
-    send_mail(subject, message, from_email, [to_email], fail_silently=False)
+        token = secrets.token_urlsafe(32)
+        # Keep the UTC wall time used by existing reset rows on both MySQL column types.
+        cursor.execute(
+            """
+            INSERT INTO password_reset_tokens (user_id, token, expires_at)
+            VALUES (%s, %s, UTC_TIMESTAMP() + INTERVAL %s SECOND)
+            """,
+            (user["id"], token, RESET_TOKEN_MAX_AGE),
+        )
 
-#
-# --- Views ---
-#
+    return signing.dumps({"tenant_id": tenant["id"], "token": token}, salt=RESET_TOKEN_SALT)
 
-@require_http_methods(["GET", "POST"])
-def identify_view(request):
-    """
-    Collect email and forward to login step.
-    Matches the identify.html frontend.
-    """
-    error = None
-    if request.method == "POST":
-        email = request.POST.get("email", "").strip()
-        if not email:
-            error = "Email is required."
-        else:
-            # Basic server-side validation
-            if "@" not in email:
-                error = "Enter a valid email address."
-            else:
-                # Save email in session and go to login view
-                request.session["auth_email"] = email
-                # If you need domain split:
-                request.session["auth_domain"] = email.split("@", 1)[1].lower()
-                return redirect("login")
-    return render(request, "identify.html", {"error": error})
 
-@require_http_methods(["GET", "POST"])
-def login_view(request):
-    """
-    Login page that expects email in session (from identify) or GET param.
-    """
-    error = None
-    email = request.session.get("auth_email") or request.GET.get("email", "")
-    domain = email.split("@",1)[1] if "@" in email else ""
-    last_login = None
-    # If you have user object and can show last_login, supply it here
-    user = get_user_by_email(email) if email else None
-    if user and hasattr(user, "last_login"):
-        last_login = user.last_login
-
-    if request.method == "POST":
-        password = request.POST.get("password", "")
-        if not password:
-            error = "Password is required."
-        else:
-            if authenticate_user(email, password):
-                # On success: clear session keys and redirect to your app home
-                request.session.pop("auth_email", None)
-                request.session.pop("auth_domain", None)
-                # TODO: set your login/session as appropriate
-                # e.g., request.session['logged_in_user'] = email
-                # redirect to dashboard/home
-                return redirect("/")  # change to your landing page
-            else:
-                error = "Invalid credentials. Please try again."
-
-    return render(request, "login.html", {"email": email, "domain": domain, "error": error, "last_login": last_login})
-
-@require_http_methods(["GET", "POST"])
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
 def password_reset_request_view(request):
-    """
-    User enters email to receive password reset link.
-    For security, do not reveal whether the email exists.
-    """
-    error = None
-    message = None
+    if request.method == "HEAD":
+        return render(request, RESET_REQUEST_TEMPLATE)
 
-    if request.method == "POST":
-        email = request.POST.get("email", "").strip()
-        if not email:
-            error = "Email is required."
-        else:
-            # Always show a neutral message — whether or not the user exists.
-            message = "If that email address is registered, you will receive a password reset link shortly."
+    feedback = request.session.pop(RESET_REQUEST_FEEDBACK_KEY, {})
+    if request.method == "GET":
+        return render(request, RESET_REQUEST_TEMPLATE, feedback)
 
-            # Attempt to find user and send email if found
-            user = get_user_by_email(email)
-            if user:
-                try:
-                    reset_url = build_reset_url(request, email)
-                    send_reset_email(email, reset_url)
-                    # optionally log the event
-                except Exception as ex:
-                    # If mail sending fails, we still show neutral message but log for debugging
-                    # In production, use logging: logger.exception(...)
-                    print("Failed to send reset email:", ex)
+    email = request.POST.get("email", "").strip()
+    try:
+        validate_email(email)
+    except ValidationError:
+        return render(request, RESET_REQUEST_TEMPLATE, {"error": "Enter a valid work email."})
 
-    return render(request, "core/password_reset_request.html", {"error": error, "message": message})
+    try:
+        tenant = identify_tenant_by_email(email)
+        token = _create_reset_token(tenant, email) if tenant and tenant.get("db_user") else None
+        if token:
+            query = urlencode({"token": token})
+            reset_url = request.build_absolute_uri(f"{reverse('password_reset_confirm')}?{query}")
+            send_mail(
+                subject="Password Reset Request - Trackline",
+                message=f"Use this link to reset your password. It expires in 1 hour.\n\n{reset_url}",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+            )
+    except (pymysql.MySQLError, OSError):
+        logger.exception("Could not send a password reset link")
 
-@require_http_methods(["GET", "POST"])
+    request.session[RESET_REQUEST_FEEDBACK_KEY] = {"message": "If that email exists, we sent a reset link."}
+    return redirect("password_reset_request")
+
+
+def _invalid_reset_link(request):
+    request.session[RESET_REQUEST_FEEDBACK_KEY] = {
+        "error": "This reset link is invalid, expired, or has already been used."
+    }
+    return redirect("password_reset_request")
+
+
+@never_cache
+@sensitive_post_parameters("password", "confirm", "new_password", "confirm_password", "token")
+@require_http_methods(["GET", "HEAD", "POST"])
 def password_reset_confirm_view(request):
-    """
-    User navigates here from the emailed link (token in query param).
-    Presents new password form and applies change when token valid.
-    """
-    token = request.GET.get("token") or request.POST.get("token")
-    if not token:
-        return HttpResponseBadRequest("Missing token.")
-
-    email = verify_reset_token(token)
-    if not email:
-        # token invalid/expired
-        return render(request, "password_reset_confirm.html", {"error": "Invalid or expired reset link. Please request a new link.", "email": ""})
-
-    # lookup user
-    user = get_user_by_email(email)
-    if not user:
-        # shouldn't happen if token was issued for a valid user, but guard anyway
-        return render(request, "password_reset_confirm.html", {"error": "Could not find user for reset link.", "email": email})
-
-    if request.method == "POST":
-        new_pw = request.POST.get("password", "")
-        confirm = request.POST.get("confirm", "")
-        if not new_pw or len(new_pw) < 8:
-            return render(request, "password_reset_confirm.html", {"error": "Password must be at least 8 characters.", "email": email, "token": token})
-        if new_pw != confirm:
-            return render(request, "password_reset_confirm.html", {"error": "Passwords do not match.", "email": email, "token": token})
-        # Good: apply password change
+    link_token = request.POST.get("token") or request.GET.get("token", "")
+    legacy_link = LEGACY_TOKEN_PATTERN.fullmatch(link_token) is not None
+    if legacy_link:
+        token = link_token
+        tenant_key = None
+        email = (request.POST.get("email") or request.session.get("ident_email") or "").strip()
+    else:
         try:
-            set_user_password(user, new_pw)
-            # Optionally: revoke other sessions, notify user by email that password changed
-            message = "Your password has been updated. You may now sign in."
-            return render(request, "password_reset_confirm.html", {"message": message, "email": email})
-        except Exception as ex:
-            return render(request, "password_reset_confirm.html", {"error": "Failed to update password. Try again or contact admin.", "email": email, "token": token})
+            payload = signing.loads(link_token, salt=RESET_TOKEN_SALT, max_age=RESET_TOKEN_MAX_AGE)
+        except signing.BadSignature:
+            return _invalid_reset_link(request)
+        token = payload["token"]
+        tenant_key = payload["tenant_id"]
+        email = ""
 
-    # GET -> show form
-    return render(request, "password_reset_confirm.html", {"email": email, "token": token})
+    context = {"token": link_token, "legacy_link": legacy_link, "email": email}
+    if request.method != "POST":
+        return render(request, RESET_CONFIRM_TEMPLATE, context)
+
+    password = request.POST.get("password", request.POST.get("new_password", ""))
+    confirm = request.POST.get("confirm", request.POST.get("confirm_password", ""))
+    if len(password) < 8 or len(password.encode("utf-8")) > 72:
+        context["error"] = "Use at least 8 characters and at most 72 bytes for your password."
+        return render(request, RESET_CONFIRM_TEMPLATE, context)
+    if password != confirm:
+        context["error"] = "Passwords do not match."
+        return render(request, RESET_CONFIRM_TEMPLATE, context)
+
+    if legacy_link and not email:
+        session_tenant = request.session.get("tenant_config") or {}
+        tenant_key = (
+            session_tenant.get("tenant_id")
+            or session_tenant.get("db_name")
+            or request.session.get("tenant_db_name")
+        )
+        if not tenant_key:
+            context["error"] = "Enter the work email that received this reset link."
+            return render(request, RESET_CONFIRM_TEMPLATE, context)
+
+    try:
+        if email:
+            validate_email(email)
+            tenant = identify_tenant_by_email(email)
+        else:
+            tenant = get_tenant_from_master(tenant_key)
+
+        if not tenant or not tenant.get("db_user"):
+            return _invalid_reset_link(request)
+
+        with get_tenant_connection(tenant) as conn, conn.cursor() as cursor:
+            conn.begin()
+            cursor.execute(
+                """
+                SELECT t.id, t.user_id, u.email
+                FROM password_reset_tokens t
+                JOIN users u ON u.id = t.user_id
+                WHERE t.token = %s AND COALESCE(t.used, 0) = 0 AND t.expires_at > UTC_TIMESTAMP()
+                FOR UPDATE
+                """,
+                (token,),
+            )
+            row = cursor.fetchone()
+            if not row or (email and email.casefold() != row["email"].casefold()):
+                return _invalid_reset_link(request)
+
+            cursor.execute(
+                "UPDATE users SET password_hash = %s WHERE id = %s",
+                (hash_password(password), row["user_id"]),
+            )
+            cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = %s", (row["id"],))
+            conn.commit()
+    except ValidationError:
+        context["error"] = "Enter a valid work email."
+        return render(request, RESET_CONFIRM_TEMPLATE, context)
+    except pymysql.MySQLError:
+        logger.exception("Could not complete a password reset")
+        context["error"] = "Password reset is temporarily unavailable. Please try again."
+        return render(request, RESET_CONFIRM_TEMPLATE, context, status=503)
+
+    return render(request, RESET_CONFIRM_TEMPLATE, {"message": "Password reset successful. You can now sign in."})
